@@ -69,6 +69,11 @@ export default {
 // ---------------------------------------------------------------- handlers
 
 async function handleUpload(request, env) {
+  const ctype = (request.headers.get("content-type") || "").toLowerCase();
+  // Simple mode: the whole request body is the photo/video ("Request Body: File" in
+  // the Shortcut), and the other fields ride along in the URL query string.
+  if (/^(image|video)\/|^application\/octet-stream/.test(ctype)) return handleRawUpload(request, env, ctype);
+
   let form;
   try {
     form = await request.formData();
@@ -141,6 +146,38 @@ async function handleUpload(request, env) {
   return json({ id, day: when.day, hour: when.hour, kind, audience: AUDIENCE_LABEL[row.audience] }, 201);
 }
 
+// Upload where the body is the file itself; metadata comes from the query string.
+async function handleRawUpload(request, env, ctype) {
+  const q = new URL(request.url).searchParams;
+  const buf = await request.arrayBuffer();
+  if (!buf.byteLength) return json({ error: "The upload was empty: set Request Body to File and pick the photo or video" }, 400);
+  const kind = ctype.startsWith("video/") || q.get("kind") === "video" ? "video" : "photo";
+  const duration = numberOrNull(q.get("duration"));
+  if (kind === "video" && duration !== null && duration > MAX_VIDEO_SECONDS + DURATION_GRACE) {
+    return json({ error: `Video is ${Math.round(duration)} seconds long; the limit is ${MAX_VIDEO_SECONDS} seconds. Trim it and try again.` }, 400);
+  }
+  const when = dayFor(q.get("taken_at"), { fallbackTz: env.TZ_DEFAULT });
+  const id = crypto.randomUUID();
+  const contentType = ctype.startsWith("application/octet-stream") ? (kind === "video" ? "video/mp4" : "image/jpeg") : ctype.split(";")[0];
+  const key = mediaKey(when.day, id, extFor("", contentType, kind));
+  await env.MEDIA.put(key, buf, { httpMetadata: { contentType }, customMetadata: { postId: id } });
+  const row = {
+    id, day: when.day, taken_at: when.takenAt, tz_offset_min: when.tzOffsetMin, kind,
+    title: null, body: q.get("caption") || null,
+    audience: parseAudience(q.get("audience")), unfinished: parseFlag(q.get("unfinished")),
+    source: "shortcut", media_key: key, poster_key: null,
+    width: intOrNull(q.get("width")), height: intOrNull(q.get("height")),
+    duration_s: kind === "video" ? duration : null, batch_id: batchId(q.get("batch")),
+  };
+  try {
+    await insertPost(env, row);
+  } catch (err) {
+    await env.MEDIA.delete(key);
+    throw err;
+  }
+  return json({ id, day: when.day, hour: when.hour, kind, audience: AUDIENCE_LABEL[row.audience] }, 201);
+}
+
 async function handleNote(request, env) {
   let data;
   try {
@@ -148,7 +185,7 @@ async function handleNote(request, env) {
   } catch {
     return json({ error: "Expected a JSON body" }, 400);
   }
-  const { title, body } = splitNote(data?.text);
+  const { title, body } = splitNote(data?.text ?? data?.note);
   if (!body) return json({ error: "Note text is empty" }, 400);
 
   const when = dayFor(data.written_at, { fallbackTz: env.TZ_DEFAULT });
@@ -187,6 +224,7 @@ async function handleBatchDone(request, env) {
   } else if (type.includes("form")) {
     batch = batchId((await request.formData().catch(() => new FormData())).get("batch"));
   }
+  if (!batch) batch = batchId(new URL(request.url).searchParams.get("batch"));
   if (!batch) return json({ error: "Missing 'batch'" }, 400);
 
   const { results: posts } = await env.DB
@@ -280,7 +318,10 @@ async function insertPost(env, row) {
 // Returns a 401 Response if the bearer token is wrong, otherwise null.
 async function authFail(request, env) {
   const header = request.headers.get("authorization") || "";
-  const m = /^Bearer\s+(.+)$/i.exec(header);
+  // The key can come as "Authorization: Bearer <key>" or as ?key=<key> in the URL
+  // (simpler to set up in the Shortcut: no Headers section needed).
+  const queryKey = new URL(request.url).searchParams.get("key");
+  const m = /^Bearer\s+(.+)$/i.exec(header) || (queryKey ? [null, queryKey] : null);
   if (!env.SHORTCUT_TOKEN || !m || !(await safeEqual(m[1].trim(), env.SHORTCUT_TOKEN))) {
     return json({ error: "Unauthorized" }, 401, { "www-authenticate": "Bearer" });
   }

@@ -9,6 +9,26 @@ You need:
   Mac's `http://<mac-ip>:8787` while `wrangler dev --ip 0.0.0.0` runs)
 - **Token:** the `SHORTCUT_TOKEN` you set with `npx wrangler secret put SHORTCUT_TOKEN`
 
+## Simple setup (recommended)
+
+On iPhone, Form fields hide whether they're Text or File, and headers are easy to
+lose while editing. The server also accepts a simpler shape that avoids both:
+
+- **Key in the URL:** add `?key=<Token>` (or `&key=` if there's already a `?`)
+  instead of an `Authorization` header. Works on all three endpoints.
+- **Photo/video as the whole body:** in the upload step set **Request Body: File**
+  and pick the file (Resized Image, or Encoded Media for videos). Everything else
+  goes in the URL:
+
+  `Base`/api/upload?key=`Token`&audience=`Menu Result`&taken_at=`taken_iso`&batch=`Formatted Date`
+
+  For videos add `&kind=video&duration=`*Duration*. (No poster frame in this mode.)
+- **Note:** `Base`/api/note?key=`Token`, Request Body JSON with `text` (or `note`),
+  `audience`, `written_at`, `batch`.
+- **Batch done:** `Base`/api/batch-done?key=`Token`, JSON `batch`.
+
+The multipart/header version described below still works too.
+
 Shortcuts' action names change a little between iOS versions. The names below
 match iOS 18 and later. Search the action list for the name in **bold**.
 
