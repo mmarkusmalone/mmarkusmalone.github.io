@@ -1,0 +1,7 @@
+# GitHub Pages settings.
+# Keep the diary work out of the public site: the mock and the backend code
+# stay in the repo but aren't published on mayamarkusmalone.com.
+# (The diary itself will be served from upto.mayamarkusmalone.com via Cloudflare.)
+exclude:
+  - calendar/
+  - calendar-app/

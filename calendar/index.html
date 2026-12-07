@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <link rel="stylesheet" href="../style.css?v=29" />
+  <link rel="stylesheet" href="https://use.typekit.net/lle1kea.css" />
+  <title>Diary — Maya Markus-Malone</title>
+  <!-- MOCK: sample data only. Real version would pull photos/notes from storage. -->
+  <style>
+    :root {
+      --ink: #111111;
+      --muted: #8a8a86;
+      --line: #ececea;
+      --soft: #f7f7f5;
+      --blue: #0077b6;
+      --blue-dark: #005b8d;
+      --note-bg: rgba(0, 119, 182, 0.10);
+      --thought-bg: #f6f0e3;
+      --thought-edge: #d9c9a3;
+      --paper: #fbf8f1;
+      --tape: rgba(240, 226, 180, 0.75);
+      --today: #0077b6;
+      --shadow: 0 1px 2px rgba(0,0,0,0.08), 0 4px 14px rgba(0,0,0,0.08);
+    }
+    body.dark-theme {
+      --ink: #f3f3f1;
+      --muted: #8d9097;
+      --line: #23262d;
+      --soft: #171a20;
+      --note-bg: rgba(84, 170, 222, 0.16);
+      --thought-bg: #2a2619;
+      --thought-edge: #5c5232;
+      --paper: #1d1f24;
+      --tape: rgba(180, 165, 110, 0.45);
+      --today: #54aade;
+      --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 6px 18px rgba(0,0,0,0.45);
+    }
+
+    .cal-header-bar { width: min(1180px, calc(100vw - 48px)) !important; }
+    .cal-shell {
+      width: min(1180px, calc(100vw - 48px));
+      margin: 0 auto;
+      padding: 40px 0 120px;
+    }
+
+    /* ---------- Top: title + controls ---------- */
+    .cal-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px 32px;
+      margin-bottom: 28px;
+    }
+    .cal-title {
+      font-size: clamp(1.2rem, 2vw, 2rem);
+      line-height: 1.5;
+      margin: 0;
+      font-weight: 300;
+    }
+    /* the date in the title is black, with ← → hugging it to step to the previous / next day, week or month */
+    .cal-title .range-nav { white-space: nowrap; }
+    /* view switcher written as a sentence, links styled like the rest of the site; the current view is black */
+    .cal-sentence { font-size: clamp(1.2rem, 2vw, 2rem); line-height: 1.5; margin: 0; font-weight: 300; }
+    .cal-sentence button {
+      all: unset; cursor: pointer; color: var(--blue);
+      text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1.5px; transition: color .2s;
+    }
+    .cal-sentence button:hover, .cal-sentence button:focus-visible { color: var(--blue-dark); }
+    .cal-sentence button[aria-pressed="true"] { color: var(--ink); }
+    .cal-title .range-nav button {
+      all: unset; cursor: pointer; color: var(--blue); padding: 0 0.15em; transition: color .2s;
+    }
+    .cal-title .range-nav button:hover, .cal-title .range-nav button:focus-visible { color: var(--blue-dark); }
+    .cal-controls {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      flex-wrap: wrap;
+      font-size: 1rem;
+    }
+    .text-tabs { display: flex; gap: 14px; }
+    .text-tabs button, .nav-arrows button, .viewer button {
+      all: unset;
+      cursor: pointer;
+      color: var(--blue);
+      text-decoration: underline;
+      text-underline-offset: 0.18em;
+      text-decoration-thickness: 1.5px;
+      text-decoration-color: transparent;
+      transition: color .2s, text-decoration-color .2s;
+    }
+    .text-tabs button:hover, .nav-arrows button:hover, .viewer button:hover { color: var(--blue-dark); text-decoration-color: currentColor; }
+    .text-tabs button[aria-pressed="true"], .viewer button[aria-pressed="true"] {
+      color: var(--ink);
+      text-decoration-color: currentColor;
+    }
+    .nav-arrows { display: flex; gap: 14px; align-items: center; }
+    .nav-arrows button { text-decoration: none; font-size: 1.15rem; }
+    .viewer { display: flex; gap: 10px; color: var(--muted); font-size: 0.9rem; }
+
+    /* ---------- MONTH ---------- */
+    .month-wrap { display: block; }
+    /* Month: thin ink grid, capital single-letter day titles floating above it */
+    .month-grid {
+      --grid-line: rgba(17, 17, 17, 0.55);
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+    body.dark-theme .month-grid { --grid-line: rgba(243, 243, 241, 0.4); }
+    .dow {
+      font-size: clamp(0.95rem, 1.3vw, 1.15rem);
+      padding: 0 8px 8px;
+    }
+    .day-cell {
+      position: relative;
+      container-type: inline-size;
+      aspect-ratio: 1 / 1;
+      border-right: 1px solid var(--grid-line);
+      border-bottom: 1px solid var(--grid-line);
+      padding: 6px 8px;
+      cursor: pointer;
+      overflow: hidden;
+      transition: background .15s;
+    }
+    /* first row gets a top line, first column a left line (7 day titles come first) */
+    .day-cell:nth-child(-n+14) { border-top: 1px solid var(--grid-line); }
+    .day-cell:nth-child(7n+1) { border-left: 1px solid var(--grid-line); }
+    .day-cell:hover { background: var(--soft); }
+    .day-cell.out { color: var(--muted); }
+    .day-cell.out .scatter { opacity: 0.45; }
+    /* Scatter: the day number and the photos are all loose pieces dropped around the square.
+       Positions/sizes come inline as % of the day (worked out so nothing overlaps). */
+    .day-num {
+      position: absolute; z-index: 2;
+      font-size: clamp(10px, 11cqw, 19px);
+      line-height: 1;
+    }
+    .day-cell.today .day-num { color: var(--today); white-space: nowrap; display: inline-flex; align-items: center; }
+    /* star sits before the number, centred on the digits' height */
+    .day-num .star { margin-right: 0.2em; font-size: 0.8em; line-height: 1; position: relative; top: -0.04em; }
+    .scatter { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+    .scatter img { position: absolute; object-fit: cover; display: block; }
+
+    /* ---------- WEEK (spread): days are columns, hours run down as rows behind them ---------- */
+    .spread {
+      --ink-line: rgba(17, 17, 17, 0.55);   /* same lines as the month grid */
+      /* no lines across the hours; only the day columns are ruled */
+      display: grid;
+      /* always exactly the width of the page: seven equal columns, no sideways scroll */
+      grid-template-columns: clamp(30px, 5%, 48px) repeat(7, minmax(0, 1fr));
+      border: 1px solid var(--ink-line);
+    }
+    body.dark-theme .spread { --ink-line: rgba(243, 243, 241, 0.4); }
+    /* header: spelled-out day + date at the top of each column */
+    .sp-dayhead {
+      padding: 10px 10px 12px; line-height: 1; cursor: pointer;
+      border-left: 1px solid var(--ink-line); border-bottom: 1px solid var(--ink-line);
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .sp-dayhead .d { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sp-dayhead .d-short { display: none; }
+    .sp-dayhead .n { font-size: clamp(1.2rem, 2vw, 1.6rem); }
+    .sp-dayhead.today .n { color: var(--today); display: inline-flex; align-items: center; }
+    .sp-dayhead .star { margin-right: .2em; font-size: .7em; }
+    .sp-corner { border-bottom: 1px solid var(--ink-line); }
+    /* hour rows: faint line across the top of each, label on the left */
+    .sp-hour { font-size: 0.66rem; color: var(--muted); padding: 3px 6px 0 0; text-align: right; white-space: nowrap; }
+    .sp-cell {
+      border-left: 1px solid var(--ink-line);
+      min-height: 24px; padding: 4px 6px; display: flex; flex-direction: column; gap: 6px; cursor: pointer;
+    }
+    .sp-hour.first, .sp-cell.first { border-top: none; }
+    .sp-cell.today { background: color-mix(in srgb, var(--soft) 60%, transparent); }
+    .sp-photo { margin: 0; }
+    .sp-photo img { width: 100%; height: auto; display: block; }
+    .sp-photo.portrait img { width: 78%; }
+    .sp-note { margin: 0; font-size: 0.8rem; line-height: 1.4; overflow-wrap: anywhere; }
+    .sp-note .ti { font-weight: 500; }
+    .sp-note .nt-short { display: none; }
+    /* magazine-style end mark when a note is cut short */
+    .sp-note .end { font-size: 1em; line-height: 0; margin-left: .25em; }
+
+
+    /* ---------- DAY: tight collage, every photo and note is a block, no gaps ---------- */
+    .tight { margin-top: 8px; }
+    .tight-row:last-child { margin-bottom: 0 !important; }
+    .tight-row { display: flex; }
+    .tight-row > * { flex: none; overflow: hidden; }
+    .tight-row > :last-child { flex: 1 1 auto; }   /* soaks up rounding so each row ends flush */
+    .tb-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    /* notes are just words: no box, no background */
+    .tb-note {
+      padding: 0;
+      display: flex; flex-direction: column; gap: 2px;
+      font-size: 0.92rem; line-height: 1.45;
+    }
+    .tb-note .ti { font-weight: 500; }
+    .tb-note .tx { margin: 0; }
+    .tb-note .tag { margin-top: auto; padding-top: 6px; font-size: 0.68rem; color: var(--muted); }
+    .tb-note .tag.pub { color: var(--blue); }
+    .empty-day { color: var(--muted); font-size: 1.1rem; padding: 40px 0; }
+
+    /* ---------- Add sheet (phone upload mock) ---------- */
+    .fab {
+      position: fixed; right: 24px; bottom: 24px; z-index: 60;
+      width: 54px; height: 54px; border-radius: 50%; border: none; cursor: pointer;
+      background: var(--blue); color: #fff; font-size: 28px; font-weight: 300; line-height: 1;
+      box-shadow: 0 6px 20px rgba(0, 119, 182, .35);
+    }
+    .fab:hover { background: var(--blue-dark); }
+    .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.25); z-index: 70; display: none; }
+    .sheet-backdrop.open { display: block; }
+    .sheet {
+      position: fixed; z-index: 80; left: 50%; bottom: 0; transform: translate(-50%, 105%);
+      width: min(440px, 100vw); background: var(--paper); color: var(--ink);
+      border-radius: 18px 18px 0 0; padding: 18px 20px 26px; box-shadow: 0 -10px 40px rgba(0,0,0,.18);
+      transition: transform .3s cubic-bezier(.2,.8,.3,1);
+      font-size: 0.95rem;
+    }
+    body.dark-theme .sheet { background: #1b1d22; }
+    .sheet.open { transform: translate(-50%, 0); }
+    .sheet .grab { width: 40px; height: 4px; border-radius: 4px; background: var(--line); margin: 0 auto 14px; }
+    .sheet h4 { margin: 0 0 12px; font-weight: 500; font-size: 1.05rem; }
+    .drop {
+      border: 1.5px dashed var(--thought-edge); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); margin-bottom: 12px;
+    }
+    .drop .thumbs { display: flex; gap: 6px; justify-content: center; margin-top: 10px; }
+    .drop .thumbs img { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; }
+    .sheet textarea {
+      width: 100%; min-height: 84px; resize: vertical; font: inherit; color: inherit; background: transparent;
+      border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 12px;
+    }
+    .opt { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
+    .opt small { display: block; color: var(--muted); font-size: .75rem; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; }
+    .seg button { all: unset; cursor: pointer; padding: 4px 12px; font-size: .8rem; }
+    .seg button[aria-pressed="true"] { background: var(--ink); color: var(--soft); }
+    .save { all: unset; cursor: pointer; display: block; text-align: center; margin-top: 14px; padding: 10px; border-radius: 10px; background: var(--blue); color: #fff; }
+
+    .mock-tag { font-size: .72rem; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 2px 9px; }
+
+    /* ---------- Mobile ---------- */
+    @media (max-width: 760px) {
+      .cal-shell, .cal-header-bar { width: calc(100vw - 32px) !important; }
+      .day-cell { padding: 3px; }
+      /* Only the first thing written, cut off with … */
+        .collage { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
+      .fab { right: 16px; bottom: 16px; }
+      /* week spread squeezed to phone width */
+      .sp-dayhead { padding: 6px 4px 8px; }
+      .sp-dayhead .d-long { display: none; }
+      .sp-dayhead .d-short { display: block; font-size: 0.66rem; }
+      .sp-dayhead .n { font-size: 1rem; }
+      .sp-hour { font-size: 0.56rem; padding-right: 3px; }
+      .sp-cell { padding: 3px; gap: 3px; }
+      .sp-note { font-size: 0.6rem; line-height: 1.3; overflow-wrap: break-word; hyphens: auto; }
+      .sp-note .nt-full { display: none; }
+      .sp-note .nt-short { display: inline; }
+      .sp-photo.portrait img { width: 100%; }
+    }
+  </style>
+</head>
+<body class="home-page light-theme">
+  <script src="../theme.js"></script>
+
+  <header class="cal-header-bar" style="position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: min(760px, calc(100vw - 48px)); z-index: 100; padding: 12px 0 20px; text-align: left;">
+    <p class="site-nav"><a href="../index.html">Go back home</a> or find out more about <a href="../about/">me</a>, my <a href="../projects/">projects</a>, <a href="../writing/">writing</a>, or <a href="../photography/">photography</a>.</p>
+  </header>
+
+  <main class="cal-shell">
+    <div class="cal-top">
+      <div>
+        <h1 class="cal-title">What I've been up to, <span class="range-nav"><button id="prevBtn" aria-label="Previous">&larr;</button> <span id="rangeLabel"></span> <button id="nextBtn" aria-label="Next">&rarr;</button></span></h1>
+        <p class="cal-sentence">See it by <button data-view="day">day</button>, <button data-view="week">week</button>, or <button data-view="month">month</button>, or jump back to <button id="todayBtn">today</button>.</p>
+      </div>
+      <div class="cal-controls">
+        <div class="viewer" role="group" aria-label="Viewing as">
+          <span>as</span>
+          <button data-as="me">me</button>
+          <button data-as="friends">friends &amp; family</button>
+        </div>
+        <span class="mock-tag">mock · sample data</span>
+      </div>
+    </div>
+
+    <section id="view"></section>
+  </main>
+
+  <button class="fab" id="fab" aria-label="Add photos or a note">+</button>
+  <div class="sheet-backdrop" id="backdrop"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-label="Add to diary">
+    <div class="grab"></div>
+    <h4>Add to <span id="sheetDate"></span></h4>
+    <div class="drop">
+      Tap to add photos from your camera roll<br><small>time taken is read from each photo</small>
+      <div class="thumbs">
+        <img src="../images/writing/asia/japan/DSCF0748.jpg" alt="">
+        <img src="../images/writing/asia/japan/DSCF0762.jpg" alt="">
+        <img src="../images/writing/asia/japan/DSCF0789.jpg" alt="">
+      </div>
+    </div>
+    <textarea placeholder="Title (optional), then whatever you're thinking…"></textarea>
+    <div class="opt">
+      <div>Who can see this<small>Private notes only show when you're signed in</small></div>
+      <div class="seg" data-seg><button aria-pressed="true">Friends</button><button>Just me</button></div>
+    </div>
+    <div class="opt">
+      <div>Also post to Unfinished thoughts<small>Shows up on the running page in writing</small></div>
+      <div class="seg" data-seg><button>Yes</button><button aria-pressed="true">No</button></div>
+    </div>
+    <button class="save" id="saveBtn">Save to diary</button>
+  </div>
+
+  <script>
+  (() => {
+    // ---------------- Sample data ----------------
+    const IMG = (folder, f) => `../images/writing/asia/${folder}/${f}.jpg`;
+    const POOL = [
+      ...['DSCF2478','DSCF2483','DSCF2488','DSCF2494','DSCF2500','DSCF2545','DSCF2571','DSCF2592','DSCF2600','DSCF2616','DSCF2738','DSCF2741','DSCF2765','DSCF2818','DSCF2864','DSCF2908','DSCF2928','DSCF2949','DSCF2974','DSCF2988'].map(f => IMG('vietnam', f)),
+      ...['DSCF2053','DSCF2077','DSCF2106','DSCF2120','DSCF2136','DSCF2156','DSCF2170','DSCF2183','DSCF2200','DSCF2257','DSCF2282','DSCF2302','DSCF2334','DSCF2369','DSCF2389','DSCF2406','DSCF2418','DSCF2456'].map(f => IMG('bali', f)),
+      ...['DSCF0478','DSCF0560','DSCF0573','DSCF0656','DSCF0800','DSCF0881','DSCF1041','DSCF1092','DSCF1144','DSCF1182','DSCF1198'].map(f => IMG('japan', f)),
+      ...['DSCF1717','DSCF1742','DSCF1785','DSCF1797','DSCF1907','DSCF1949','DSCF1976','DSCF1979'].map(f => IMG('thailand', f)),
+    ];
+    const THOUGHTS = [
+      ['the thing about leaving a city', 'is that it keeps happening after you go. I keep finding little pieces of it in how I order coffee.'],
+      ['notes on being bad at something new', 'Day three of climbing. Forearms gone. Weirdly the most present I have felt all week.'],
+      ['half a theory on trains', 'Trains are the only place I can think without trying to. Something about being carried.'],
+      ['a list of small good things', 'Warm bread. The guy at the bodega remembering my name. Finishing a book on the last stop.'],
+      ['re-reading Camus on the subway', 'Meursault would hate the 6 train. Or maybe he would not notice it at all, which is the point.'],
+      ['what counts as a good day', 'Maybe just: I made something, I talked to someone I love, I went outside.'],
+      ['why mornings feel like a draft', 'Everything before 9am feels revisable. By noon it is published.'],
+      ['on taking photos instead of looking', 'Tried to leave the camera home. Lasted 40 minutes.'],
+    ];
+    const PRIVATE = [
+      ['feeling a little untethered', 'Not sad exactly. Just floaty. Call mom this weekend.'],
+      ['things I didn’t say', 'At dinner, about the job. Next time.'],
+      ['money stuff', 'Rent + flights. Fine, but stop buying film.'],
+    ];
+    const CAPS = ['the walk home', 'lunch', 'this light!!', 'J being J', 'new spot', 'golden hour', 'view from the roof', 'market haul', 'trying film', 'sunday', ''];
+
+    // seeded rng so the mock is stable
+    let seed = 7;
+    const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const pick = a => a[Math.floor(rnd() * a.length)];
+    const pad = n => String(n).padStart(2, '0');
+    const key = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+    const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+    const fmtTime = t => { let [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return m ? `${h}:${pad(m)}${ap}` : `${h}${ap}`; };
+
+    const TODAY = new Date(2026, 11, 6); // fixed "today" for the mock
+    const DATA = {};
+    for (let d = new Date(2026, 9, 25); d <= new Date(2026, 11, 31); d = addDays(d, 1)) {
+      const k = key(d), past = d <= TODAY;
+      const day = { photos: [], notes: [] };
+      if (past) {
+        const nPh = rnd() < .2 ? 0 : 2 + Math.floor(rnd() * 8);
+        for (let i = 0; i < nPh; i++) {
+          const h = 8 + Math.floor(rnd() * 14), m = Math.floor(rnd() * 4) * 15;
+          day.photos.push({ src: pick(POOL), time: `${pad(h)}:${pad(m)}`, cap: pick(CAPS) });
+        }
+        if (rnd() < .55) { const t = pick(THOUGHTS); day.notes.push({ time: `${pad(9 + Math.floor(rnd() * 14))}:${pick(['00','15','30','45'])}`, title: t[0], text: t[1], vis: 'public', unfinished: rnd() < .4 }); }
+        if (rnd() < .25) { const t = pick(PRIVATE); day.notes.push({ time: `${pad(10 + Math.floor(rnd() * 13))}:${pick(['00','30'])}`, title: t[0], text: t[1], vis: 'private' }); }
+      }
+      day.photos.sort((a, b) => toMin(a.time) - toMin(b.time));
+      DATA[k] = day;
+    }
+    // A hand-written "rich" day for the day view
+    DATA['2026-12-05'] = {
+      photos: [
+        { src: IMG('japan', 'DSCF0800'), time: '08:40', cap: 'first frost on the window' },
+        { src: IMG('japan', 'DSCF0881'), time: '10:20', cap: 'J’s terrible latte art' },
+        { src: IMG('japan', 'DSCF1041'), time: '12:05', cap: 'walked the long way' },
+        { src: IMG('japan', 'DSCF1092'), time: '13:30', cap: '' },
+        { src: IMG('japan', 'DSCF1144'), time: '15:50', cap: 'this light!!' },
+        { src: IMG('japan', 'DSCF1182'), time: '17:10', cap: 'golden hour' },
+        { src: IMG('japan', 'DSCF1198'), time: '20:15', cap: 'Lucia’s, again' },
+      ],
+      notes: [
+        { time: '11:15', title: '', text: 'J says the best cafés have bad wifi on purpose. Testing this theory.', vis: 'public', kind: 'sticky' },
+        { time: '22:10', title: 'why mornings feel like a draft', text: 'Everything before 9am feels revisable. By noon it has been published, and by dinner it is already being re-read by someone else. I want more of my days to stay in draft.', vis: 'public', unfinished: true },
+        { time: '23:05', title: 'things I didn’t say', text: 'At dinner, about the job. I think I already know. Next time.', vis: 'private' },
+      ],
+    };
+
+    // ---------------- State ----------------
+    const state = { view: 'month', cursor: new Date(2026, 11, 5), as: 'me' };
+    // small deterministic rng per day so the scatter doesn't jump around between renders
+    const seeded = str => { let h = 2166136261; for (const c of str) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; }; };
+
+    // Scatter one day: the date number goes down first as one more loose piece, then the photos
+    // (mixed sizes and shapes) find spots around it. Everything is in % of the square day.
+    function scatterDay(num, photos, k, isToday) {
+      const label = isToday ? `<span class="star" aria-label="today">★</span>${num}` : num;
+      // no photos: the date stays put in the top-left corner like a normal calendar
+      if (!photos.length) return `<span class="day-num" style="left:8px;top:6px">${label}</span>`;
+      const r = seeded(k), placed = [], gap = 2;
+      const fits = (x, y, w, h) => placed.every(q => x + w + gap < q.x || q.x + q.w + gap < x || y + h + gap < q.y || q.y + q.h + gap < y);
+      const drop = (w, h) => {
+        for (let t = 0; t < 60; t++) {
+          const x = 4 + r() * (92 - w), y = 4 + r() * (92 - h);
+          if (fits(x, y, w, h)) { placed.push({ x, y, w, h }); return { x, y }; }
+        }
+        return null;
+      };
+      const nw = (String(num).length > 1 ? 17 : 10) + (isToday ? 11 : 0), n = drop(nw, 13) || { x: 6, y: 6 };
+      const imgs = [];
+      photos.slice(0, 8).forEach((p, i) => {
+        const w = [32, 22, 16, 26, 12, 20, 14, 18][i % 8], ar = r() < .3 ? 1.3 : (r() < .5 ? 1 : .7);
+        const pos = drop(w, w * ar);
+        if (pos) imgs.push(`<img src="${p.src}" alt="" loading="lazy" style="left:${pos.x}%;top:${pos.y}%;width:${w}%;height:${w * ar}%">`);
+      });
+      return `<span class="day-num" style="left:${n.x}%;top:${n.y}%">${label}</span>${imgs.length ? `<div class="scatter">${imgs.join('')}</div>` : ''}`;
+    }
+    try { const v = localStorage.getItem('diary-view'); if (v) state.view = v; } catch (e) {}
+
+    const $view = document.getElementById('view');
+    const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    const DOWL = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+    const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const visibleNotes = day => (day?.notes || []).filter(n => state.as === 'me' || n.vis === 'public');
+    const sameDay = (a, b) => key(a) === key(b);
+
+    // ---------------- Month ----------------
+    function renderMonth() {
+      const y = state.cursor.getFullYear(), m = state.cursor.getMonth();
+      const first = new Date(y, m, 1);
+      const start = addDays(first, -first.getDay());
+      const weeks = Math.ceil((first.getDay() + new Date(y, m + 1, 0).getDate()) / 7);
+      let html = '<div class="month-wrap"><div class="month-grid">';
+      html += DOW.map(d => `<div class="dow">${d[0]}</div>`).join('');
+      for (let i = 0; i < weeks * 7; i++) {
+        const d = addDays(start, i), k = key(d), day = DATA[k] || { photos: [], notes: [] };
+        // no note text in the month view: just the date and photos, scattered
+        html += `<div class="day-cell ${d.getMonth() !== m ? 'out' : ''} ${sameDay(d, TODAY) ? 'today' : ''}" data-date="${k}">${scatterDay(d.getDate(), day.photos, k, sameDay(d, TODAY))}</div>`;
+      }
+      html += '</div></div>';
+      $view.innerHTML = html;
+      $view.querySelectorAll('.day-cell').forEach(c => c.addEventListener('click', () => go('day', c.dataset.date)));
+      const total = Object.entries(DATA).filter(([k]) => k.startsWith(`${y}-${pad(m + 1)}`)).reduce((a, [, d]) => a + d.photos.length, 0);
+      setLabels(`${MONTHS[m]} ${y}`, `${total} photos and ${Object.entries(DATA).filter(([k]) => k.startsWith(`${y}-${pad(m + 1)}`)).reduce((a, [, d]) => a + visibleNotes(d).length, 0)} notes this month`);
+    }
+
+    // ---------------- Week ----------------
+    const NOTE_LIMIT = 120;      // characters (title + text) before a note is cut off with ■
+    const NOTE_LIMIT_PHONE = 32; // phones: just the title, or the first few words
+
+    function renderWeek() {
+      const start = addDays(state.cursor, -state.cursor.getDay());
+      const days = [...Array(7)].map((_, i) => addDays(start, i));
+      const end = days[6];
+      setLabels(`${MONTHS[start.getMonth()].slice(0, 3)} ${start.getDate()} – ${start.getMonth() !== end.getMonth() ? MONTHS[end.getMonth()].slice(0, 3) + ' ' : ''}${end.getDate()}`, 'Click a day to open it.');
+      renderSpread(days);
+      $view.querySelectorAll('[data-date]').forEach(el => el.addEventListener('click', () => go('day', el.dataset.date)));
+    }
+
+    const dayItems = day => [
+      ...day.photos.map(p => ({ ...p, kind: 'photo' })),
+      ...visibleNotes(day).map(n => ({ ...n, kind: 'note' })),
+    ].sort((a, b) => toMin(a.time) - toMin(b.time));
+
+    // cut a note at a word boundary once title + text pass the limit, and end it with ■
+    function clipNote(n, limit = NOTE_LIMIT) {
+      const room = limit - (n.title ? n.title.length + 1 : 0);
+      if (n.text.length <= room) return { text: n.text, cut: false };
+      if (room <= 0) return { text: '', cut: true };
+      const cut = n.text.slice(0, Math.max(0, room));
+      const text = cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : cut.length).replace(/[\s,.;:!?—-]+$/, '');
+      // a sliver of text after the title ("subway M■") reads as a typo, so drop it and leave just the title
+      return { text: n.title && text.length < 12 ? '' : text, cut: true };
+    }
+
+    const SP_H0 = 7, SP_HOURS = 22; // hour rows: 7am → 5am (late-night entries stay on the day before)
+    function renderSpread(days) {
+      // midnight–5am counts as the end of the same day, after 11pm
+      const row = t => { let h = Math.floor(toMin(t) / 60); if (h < 5) h += 24; return Math.min(SP_HOURS - 1, Math.max(0, h - SP_H0)); };
+      // bucket each day's photos + notes by hour
+      const cells = days.map(d => {
+        const buckets = [...Array(SP_HOURS)].map(() => []);
+        dayItems(DATA[key(d)] || { photos: [], notes: [] }).forEach(it => buckets[row(it.time)].push(it));
+        return buckets;
+      });
+      let html = '<div class="spread"><div class="sp-corner"></div>';
+      days.forEach(d => {
+        const today = sameDay(d, TODAY);
+        html += `<div class="sp-dayhead ${today ? 'today' : ''}" data-date="${key(d)}"><span class="d d-long">${DOWL[d.getDay()]}</span><span class="d d-short">${DOW[d.getDay()]}</span><span class="n">${today ? '<span class="star" aria-label="today">★</span>' : ''}${d.getDate()}</span></div>`;
+      });
+      for (let h = 0; h < SP_HOURS; h++) {
+        const hr = (SP_H0 + h) % 24, first = h === 0 ? 'first' : '';
+        html += `<div class="sp-hour ${first}">${hr === 0 ? '12am' : fmtTime(`${hr}:00`)}</div>`;
+        days.forEach((d, di) => {
+          const items = cells[di][h].map(it => {
+            if (it.kind === 'photo') return `<figure class="sp-photo"><img src="${it.src}" alt="${esc(it.cap)}" loading="lazy" onload="this.parentElement.classList.toggle('portrait', this.naturalHeight > this.naturalWidth)"></figure>`;
+            // full version for wide screens, a much shorter one swapped in on phones (CSS picks)
+            const note = c => `${it.title ? `<span class="ti">${esc(it.title)}</span> ` : ''}${esc(c.text)}${c.cut ? '<span class="end" aria-label="continues">■</span>' : ''}`;
+            return `<p class="sp-note"><span class="nt-full">${note(clipNote(it))}</span><span class="nt-short">${note(clipNote(it, NOTE_LIMIT_PHONE))}</span></p>`;
+          }).join('');
+          html += `<div class="sp-cell ${first} ${sameDay(d, TODAY) ? 'today' : ''}" data-date="${key(d)}">${items}</div>`;
+        });
+      }
+      $view.innerHTML = html + '</div>';
+    }
+
+    // ---------------- Day: tight collage ----------------
+    // Photos and notes, in time order, packed into rows that each run the full width with no gaps.
+    // Each block keeps its shape (photos: their real aspect; notes: sized to fit their text),
+    // and every row is scaled so its blocks exactly fill the width.
+    let dayToken = 0;
+    function renderDay() {
+      const d = state.cursor, k = key(d), day = DATA[k] || { photos: [], notes: [] };
+      setLabels(`${DOWL[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`);
+      const items = [
+        ...day.photos.map(p => ({ ...p, kind: 'photo' })),
+        ...visibleNotes(day).map(n => ({ ...n, kind: 'note' })),
+      ].sort((a, b) => toMin(a.time) - toMin(b.time));
+      if (!items.length) {
+        $view.innerHTML = `<p class="empty-day">${d > TODAY ? 'Hasn’t happened yet.' : 'Nothing saved for this day.'}</p>`;
+        return;
+      }
+      $view.innerHTML = '<div class="tight" id="tight"></div>';
+      // need each photo's real shape before packing
+      const token = ++dayToken;
+      Promise.all(items.map(it => it.kind !== 'photo' ? null : new Promise(res => {
+        const im = new Image(); im.onload = () => { it.ar = im.naturalWidth / im.naturalHeight; res(); }; im.onerror = () => { it.ar = 1.5; res(); }; im.src = it.src;
+      })).concat(document.fonts ? document.fonts.ready : [])).then(() => { if (token === dayToken && state.view === 'day') { tightItems = items; layoutTight(items); } });
+    }
+
+    function layoutTight(items) {
+      const box = document.getElementById('tight');
+      if (!box) return;
+      const W = box.clientWidth, H = Math.max(140, Math.min(280, W / 4.2));
+      const G = W > 600 ? 22 : 12; // space between blocks and between rows
+      tightW = W;
+      // measure notes off-screen: the narrowest width at which a note's text fits in a block of height h
+      const meter = document.createElement('div');
+      meter.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;height:auto';
+      document.body.appendChild(meter); // outside the collage, which gets rebuilt on every pass
+      const noteHTML = it => {
+        const tag = it.vis === 'private' ? '<span class="tag">just me</span>' : (it.unfinished ? '<span class="tag pub">→ unfinished thoughts</span>' : '');
+        return `${it.title ? `<span class="ti">${esc(it.title)}</span>` : ''}<p class="tx">${esc(it.text)}</p>${tag}`;
+      };
+      const heightAt = (it, w) => { meter.className = 'tb-note'; meter.style.width = w + 'px'; meter.innerHTML = noteHTML(it); return meter.scrollHeight; };
+      const widthFor = (it, h) => {
+        if (heightAt(it, W) > h) return W;          // doesn't fit even full width: caller makes it taller
+        // never narrower than a comfortable line (~26 characters), so notes don't turn into skinny columns
+        const minW = Math.min(W, 230);
+        if (heightAt(it, minW) <= h) return minW;
+        let lo = minW, hi = W;
+        while (hi - lo > 4) { const mid = (lo + hi) / 2; if (heightAt(it, mid) <= h) hi = mid; else lo = mid; }
+        return hi;
+      };
+      items.forEach(it => { if (it.kind === 'note') { it.solo = false; it.ar = widthFor(it, H) / H; } });
+      const pack = () => {
+        // greedy rows: keep adding blocks until the row is at least as wide as the page at height H
+        const rows = []; let row = [], sum = 0;
+        items.forEach(it => {
+          // a note too long to share a row gets the full width to itself
+          if (it.solo) { if (row.length) rows.push(row); rows.push([it]); row = []; sum = 0; return; }
+          row.push(it); sum += it.ar; if (sum * H + G * (row.length - 1) >= W) { rows.push(row); row = []; sum = 0; }
+        });
+        if (row.length) {
+          // a short last row would blow up huge; fold it into the row above instead
+          const prev = rows[rows.length - 1];
+          if (prev && !prev[0].solo && (W - G * (row.length - 1)) / sum > H * 1.5) prev.push(...row); else rows.push(row);
+        }
+        box.innerHTML = rows.map(r => {
+          const h = (W - G * (r.length - 1)) / r.reduce((a, it) => a + it.ar, 0);
+          return `<div class="tight-row" style="height:${h}px;gap:${G}px;margin-bottom:${G}px">${r.map(it => {
+            const w = `width:${it.ar * h}px`;
+            if (it.kind === 'photo') return `<div class="tb-photo" style="${w}"><img src="${it.src}" alt="${esc(it.cap)}"></div>`;
+            return `<div class="tb-note" data-i="${items.indexOf(it)}" style="${w}">${noteHTML(it)}</div>`;
+          }).join('')}</div>`;
+        }).join('');
+      };
+      // never cut text: if a row came out shorter than planned and a note no longer fits,
+      // re-measure it at that row's real height and repack. A few passes settles it.
+      const settle = () => { for (let pass = 0; pass < 8; pass++) {
+        pack();
+        let changed = false;
+        box.querySelectorAll('.tight-row').forEach(rowEl => {
+          const h = rowEl.clientHeight, alone = rowEl.children.length === 1;
+          [...rowEl.querySelectorAll('.tb-note')].forEach(el => {
+            if (el.scrollHeight <= el.clientHeight + 1) return;
+            const it = items[+el.dataset.i];
+            // sharing a row: widen to fit at this height. Alone in a row: full width, as tall as it needs
+            it.ar = alone ? W / (heightAt(it, W) + 2) : (widthFor(it, h) + 2) / h;
+            changed = true;
+          });
+        });
+        if (!changed) return true;
+      } pack(); return false; };
+      if (!settle()) {
+        // still not fitting after a few passes: give each stubborn note its own full-width row
+        box.querySelectorAll('.tb-note').forEach(el => {
+          if (el.scrollHeight > el.clientHeight + 1) { const it = items[+el.dataset.i]; it.solo = true; it.ar = W / (heightAt(it, W) + 2); }
+        });
+        settle();
+      }
+      meter.remove();
+    }
+    // repack whenever the page width changes (rotate a phone, resize a window)
+    let tightItems = null, tightW = 0;
+    new ResizeObserver(() => {
+      const box = document.getElementById('tight');
+      if (state.view !== 'day' || !box || !tightItems || box.clientWidth === tightW) return;
+      tightW = box.clientWidth; layoutTight(tightItems);
+    }).observe($view);
+    // the site's web font can arrive after the first layout and make text wider: repack when it does
+    if (document.fonts) document.fonts.addEventListener('loadingdone', () => { if (state.view === 'day' && tightItems && document.getElementById('tight')) layoutTight(tightItems); });
+
+    // ---------------- Shell ----------------
+    function setLabels(range, sub) {
+      document.getElementById('rangeLabel').textContent = range;
+      document.getElementById('sheetDate').textContent = state.view === 'day' ? `${MONTHS[state.cursor.getMonth()]} ${state.cursor.getDate()}` : 'today';
+    }
+    function render() {
+      document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === state.view));
+      document.querySelectorAll('[data-as]').forEach(b => b.setAttribute('aria-pressed', b.dataset.as === state.as));
+      document.getElementById('fab').style.display = state.as === 'me' ? '' : 'none';
+      ({ month: renderMonth, week: renderWeek, day: renderDay })[state.view]();
+    }
+    function go(view, dateKey) {
+      state.view = view;
+      if (dateKey) { const [Y, M, D] = dateKey.split('-').map(Number); state.cursor = new Date(Y, M - 1, D); }
+      try { localStorage.setItem('diary-view', view); } catch (e) {}
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    function step(dir) {
+      const c = state.cursor;
+      if (state.view === 'month') state.cursor = new Date(c.getFullYear(), c.getMonth() + dir, 1);
+      else state.cursor = addDays(c, dir * (state.view === 'week' ? 7 : 1));
+      render();
+    }
+    document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
+    document.querySelectorAll('[data-as]').forEach(b => b.addEventListener('click', () => { state.as = b.dataset.as; render(); }));
+    document.getElementById('prevBtn').onclick = () => step(-1);
+    document.getElementById('nextBtn').onclick = () => step(1);
+    document.getElementById('todayBtn').onclick = () => { state.cursor = new Date(TODAY); render(); };
+    document.addEventListener('keydown', e => {
+      if (e.target.closest('textarea')) return;
+      if (e.key === 'ArrowLeft') step(-1);
+      if (e.key === 'ArrowRight') step(1);
+      if (e.key === 'd') go('day'); if (e.key === 'w') go('week'); if (e.key === 'm') go('month');
+    });
+
+    // Add sheet (mock only — nothing is saved)
+    const sheet = document.getElementById('sheet'), backdrop = document.getElementById('backdrop');
+    const toggleSheet = open => { sheet.classList.toggle('open', open); backdrop.classList.toggle('open', open); };
+    document.getElementById('fab').onclick = () => toggleSheet(true);
+    backdrop.onclick = () => toggleSheet(false);
+    document.getElementById('saveBtn').onclick = () => toggleSheet(false);
+    document.querySelectorAll('[data-seg]').forEach(seg => seg.querySelectorAll('button').forEach(b => b.onclick = () => {
+      seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    }));
+
+    render();
+  })();
+  </script>
+</body>
+</html>
