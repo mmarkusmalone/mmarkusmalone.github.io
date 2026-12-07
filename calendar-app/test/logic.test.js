@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   dayFor, parseAudience, mostPrivate, audienceFromAddresses, splitNote,
   parseFlag, batchSummary, dayLabel, extFor, mediaKey,
+  isAllowedSender, bareAddress, parseAllowedSenders, authPassesFor,
 } from "../src/logic.js";
 
 test("after 5am stays on the same day", () => {
@@ -110,7 +111,7 @@ test("email address rule: tiers and uf@", () => {
   assert.deepEqual(audienceFromAddresses([`uf${d}`]), { audience: 1, unfinished: 1 });
   assert.deepEqual(audienceFromAddresses([`close${d}`, `uf${d}`]), { audience: 2, unfinished: 1 });
   assert.deepEqual(audienceFromAddresses([`priv${d}`, `uf${d}`]), { audience: 3, unfinished: 0 });
-  assert.deepEqual(audienceFromAddresses([`Maya <CLOSE${d}>`]), { audience: 2, unfinished: 0 });
+  assert.deepEqual(audienceFromAddresses([`Alex <CLOSE${d}>`]), { audience: 2, unfinished: 0 });
   assert.deepEqual(audienceFromAddresses([]), { audience: 1, unfinished: 0 });
 });
 
@@ -153,4 +154,60 @@ test("file extensions and media keys", () => {
   assert.equal(extFor(undefined, "", "video"), "mp4");
   assert.equal(mediaKey("2026-12-05", "abc", "jpg"), "media/2026/12/05/abc.jpg");
   assert.equal(mediaKey("2026-12-05", "abc", "jpg", "-poster"), "media/2026/12/05/abc-poster.jpg");
+});
+
+const ALLOWED = "a@example.com, b@example.org";
+
+test("allowed senders: both addresses, display names, case", () => {
+  assert.deepEqual(parseAllowedSenders(ALLOWED), ["a@example.com", "b@example.org"]);
+  assert.equal(isAllowedSender("a@example.com", ALLOWED), true);
+  assert.equal(isAllowedSender("b@example.org", ALLOWED), true);
+  assert.equal(isAllowedSender("Alex <b@example.org>", ALLOWED), true);
+  assert.equal(isAllowedSender('"Doe, Alex" <a@example.com>', ALLOWED), true);
+  assert.equal(isAllowedSender("A@Example.COM", ALLOWED), true);
+  assert.equal(isAllowedSender("Alex <B@Example.org>", ["b@example.org"]), true);
+});
+
+test("allowed senders: lookalikes and junk are rejected", () => {
+  for (const bad of [
+    "b@example.org.evil.com",
+    "a@example.co",
+    "xa@example.com",
+    "b@example.or",
+    "Alex <b@example.org.evil.com>",
+    "b@example.org <attacker@evil.com>",
+    "<b@example.org> attacker@evil.com",
+    "b@example.org, attacker@evil.com",
+    "", "   ", undefined, null, "Maya", "<>",
+  ]) {
+    assert.equal(isAllowedSender(bad, ALLOWED), false, String(bad));
+  }
+  assert.equal(isAllowedSender("b@example.org", ""), false);
+  assert.equal(bareAddress(undefined), null);
+});
+
+test("authentication results: SPF or DKIM must pass for the sender's domain", () => {
+  const okHeader =
+    "mx.cloudflare.net; dkim=pass header.d=example.com header.s=20230601 header.b=abc; " +
+    "dmarc=pass header.from=example.com policy.dmarc=none; " +
+    "spf=pass (mx.cloudflare.net: domain of a@example.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=a@example.com";
+  assert.equal(authPassesFor(okHeader, "Alex <a@example.com>"), true);
+
+  // DKIM alone, subdomain signer.
+  assert.equal(authPassesFor("mx.cloudflare.net; dkim=pass header.d=mail.example.org; spf=fail smtp.mailfrom=x@other.com",
+    "b@example.org"), true);
+  // SPF alone, several headers.
+  assert.equal(authPassesFor(["mx; dkim=none", "mx; spf=pass smtp.mailfrom=bounce@example.org"], "b@example.org"), true);
+
+  // Spoofs.
+  assert.equal(authPassesFor("mx; dkim=pass header.d=evil.com; spf=pass smtp.mailfrom=a@evil.com", "b@example.org"), false);
+  assert.equal(authPassesFor("mx; dkim=fail header.d=example.com; spf=softfail smtp.mailfrom=a@example.com",
+    "a@example.com"), false);
+  assert.equal(authPassesFor("mx; dkim=pass header.d=example.com.evil.com", "a@example.com"), false);
+  assert.equal(authPassesFor("mx; dkim=pass header.d=notexample.com", "a@example.com"), false);
+  // Domain hidden inside a comment doesn't count.
+  assert.equal(authPassesFor("mx; spf=pass (smtp.mailfrom=x@example.com) smtp.mailfrom=x@evil.com", "a@example.com"), false);
+  assert.equal(authPassesFor("", "a@example.com"), false);
+  assert.equal(authPassesFor(undefined, "a@example.com"), false);
+  assert.equal(authPassesFor(okHeader, ""), false);
 });

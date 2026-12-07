@@ -13,13 +13,15 @@ compatibility_flags = ["nodejs_compat"]
 # ]
 
 [vars]
-OWNER_EMAIL = "owner@example.com"            # PLACEHOLDER: your verified destination address
-FROM_EMAIL  = "upto@mayamarkusmalone.com"    # sender for confirmation emails (must be on a domain with Email Routing)
-TZ_DEFAULT  = "America/New_York"             # PLACEHOLDER: zone used when a timestamp is missing or has no offset
+FROM_EMAIL = "upto@mayamarkusmalone.com"   # sender for confirmation emails (must be on a domain with Email Routing)
+TZ_DEFAULT = "America/New_York"            # zone used when a timestamp is missing or has no offset
 
-# Secrets (never in this file):
-#   npx wrangler secret put SHORTCUT_TOKEN
-# For `wrangler dev`, put SHORTCUT_TOKEN=... in .dev.vars (gitignored).
+# Secrets: never in this file (this repo is public). Set each with
+#   npx wrangler secret put <NAME>
+# and for `wrangler dev` put them in .dev.vars (gitignored; see .dev.vars.example).
+#   SHORTCUT_TOKEN   bearer token the iPhone Shortcut sends
+#   ALLOWED_SENDERS  comma-separated addresses whose email is accepted (Phase 2)
+#   CONFIRM_TO       where confirmation emails go (a verified Email Routing destination)
 
 [[d1_databases]]
 binding = "DB"
@@ -30,6 +32,7 @@ database_id = "00000000-0000-0000-0000-000000000000"   # PLACEHOLDER: from `npx 
 binding = "MEDIA"
 bucket_name = "upto-media"                             # PLACEHOLDER: `npx wrangler r2 bucket create upto-media`
 
+# No destination_address: the binding may send to any verified Email Routing
+# destination, and the Worker picks CONFIRM_TO (a secret) at send time.
 [[send_email]]
 name = "EMAIL"
-destination_address = "owner@example.com"              # PLACEHOLDER: must be a verified Email Routing destination

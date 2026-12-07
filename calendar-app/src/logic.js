@@ -194,3 +194,65 @@ export function mediaKey(day, id, ext, suffix = "") {
   const [y, mo, d] = day.split("-");
   return `media/${y}/${mo}/${d}/${id}${suffix}.${ext}`;
 }
+
+// ---------------------------------------------------------------- email senders (Phase 2)
+
+/** "a@x.com, B@Y.com" → ["a@x.com", "b@y.com"] */
+export function parseAllowedSenders(list) {
+  return String(list ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/**
+ * Bare, lowercased address from a From header value:
+ *   "Alex <Alex@Example.com>" → "alex@example.com"
+ * Returns null if there's no single plausible address.
+ */
+export function bareAddress(from) {
+  const s = String(from ?? "").trim();
+  if (!s) return null;
+  const angle = /<([^<>]*)>\s*$/.exec(s);
+  const addr = (angle ? angle[1] : s).trim().toLowerCase();
+  return /^[^\s@<>",]+@[^\s@<>",]+\.[^\s@<>",]+$/.test(addr) ? addr : null;
+}
+
+/** Exact, case-insensitive match of the From address against the allowlist. */
+export function isAllowedSender(from, allowed) {
+  const addr = bareAddress(from);
+  if (!addr) return false;
+  const list = Array.isArray(allowed) ? allowed.map((a) => String(a).trim().toLowerCase()) : parseAllowedSenders(allowed);
+  return list.includes(addr);
+}
+
+/**
+ * Does an Authentication-Results header show SPF or DKIM passing for the
+ * sender's domain? Used with isAllowedSender so a spoofed From can't post.
+ *   spf=pass  smtp.mailfrom=user@domain   (or a subdomain of it)
+ *   dkim=pass header.d=domain             (or header.i=@domain)
+ * `headers` may be one string or several (one per Authentication-Results header).
+ */
+export function authPassesFor(headers, from) {
+  const addr = bareAddress(from);
+  if (!addr) return false;
+  const domain = addr.split("@")[1];
+  const matches = (d) => {
+    const v = String(d || "").toLowerCase().replace(/^.*@/, "").replace(/[;>\s].*$/, "");
+    return v === domain || v.endsWith("." + domain);
+  };
+  const text = [headers].flat().filter(Boolean).join(";");
+  // Split into individual results: each starts with method=result.
+  const results = text.replace(/\([^)]*\)/g, " ").split(/;/).map((r) => r.trim());
+  for (const r of results) {
+    const m = /^(spf|dkim)\s*=\s*(\w+)/i.exec(r);
+    if (!m || m[2].toLowerCase() !== "pass") continue;
+    const method = m[1].toLowerCase();
+    const props = [...r.matchAll(/([\w.-]+)\s*=\s*([^\s;()]+)/g)].map(([, k, v]) => [k.toLowerCase(), v]);
+    for (const [k, v] of props) {
+      if (method === "spf" && (k === "smtp.mailfrom" || k === "smtp.helo") && matches(v)) return true;
+      if (method === "dkim" && (k === "header.d" || k === "header.i") && matches(v)) return true;
+    }
+  }
+  return false;
+}

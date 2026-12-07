@@ -1,2 +1,5 @@
 # Copy to .dev.vars for `wrangler dev`. Never commit .dev.vars.
+# In production set each of these with `npx wrangler secret put <NAME>`.
 SHORTCUT_TOKEN=dev-token-change-me
+ALLOWED_SENDERS=you@example.com,work@example.com
+CONFIRM_TO=you@example.com

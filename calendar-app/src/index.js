@@ -44,11 +44,26 @@ export default {
 
   // TODO Phase 2: email intake. Cloudflare Email Routing sends mail for
   // friends@ / close@ / priv@ / uf@ here. Plan:
-  //   - audienceFromAddresses(all To/Cc) decides audience + unfinished
-  //   - if In-Reply-To matches confirmations.message_id → treat as an edit of those posts
-  //   - otherwise insert a 'note' post (source='email') using the Date header for the day
-  //   - only accept mail from OWNER_EMAIL
-  // async email(message, env, ctx) {},
+  //   1. Gate (both required, else silently drop: no reply, no bounce, so
+  //      spammers learn nothing; just `return` without message.setReject):
+  //        - isAllowedSender(message.headers.get("from"), env.ALLOWED_SENDERS)
+  //        - authPassesFor(<all Authentication-Results headers>, from): SPF or
+  //          DKIM must pass for the From domain, so a spoofed From can't post.
+  //          Cloudflare Email Routing adds Authentication-Results on arrival.
+  //   2. audienceFromAddresses(all To/Cc) decides audience + unfinished.
+  //   3. If In-Reply-To matches confirmations.message_id (or the quoted
+  //      "ref: upto-xxxxxxxx" matches confirmations.ref) → edit those posts.
+  //   4. Otherwise insert a 'note' post (source='email'), day from the Date header.
+  //   Fail closed: if the ALLOWED_SENDERS secret is missing or empty, drop
+  //   everything and log console.error("ALLOWED_SENDERS secret is not set; rejecting all email").
+  // async email(message, env, ctx) {
+  //   const allowed = parseAllowedSenders(env.ALLOWED_SENDERS);
+  //   if (!allowed.length) { console.error("ALLOWED_SENDERS secret is not set; rejecting all email"); return; }
+  //   const from = message.headers.get("from");
+  //   const authResults = [...message.headers].filter(([k]) => k === "authentication-results").map(([, v]) => v);
+  //   if (!isAllowedSender(from, allowed) || !authPassesFor(authResults, from)) return; // drop silently
+  //   ...
+  // },
 };
 
 // ---------------------------------------------------------------- handlers
@@ -201,7 +216,8 @@ async function handleBatchDone(request, env) {
 async function sendConfirmation(env, summary, posts) {
   if (!env.EMAIL) throw new Error("EMAIL binding not configured");
   const from = env.FROM_EMAIL || "upto@mayamarkusmalone.com";
-  const to = env.OWNER_EMAIL;
+  const to = String(env.CONFIRM_TO || "").trim();
+  if (!to) throw new Error("CONFIRM_TO secret is not set; no confirmation email sent");
   const domain = from.split("@")[1];
   const ourMessageId = `${crypto.randomUUID()}@${domain}`;
   // Short reference printed in the body. Cloudflare may replace the Message-ID

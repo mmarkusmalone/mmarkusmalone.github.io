@@ -29,6 +29,30 @@ Files: [`src/logic.js`](src/logic.js) (pure rules, unit-tested),
 [`src/index.js`](src/index.js) (Worker), [`schema.sql`](schema.sql),
 [`wrangler.toml`](wrangler.toml), [`SHORTCUT.md`](SHORTCUT.md) (iPhone side).
 
+## Settings
+
+This repo is public, so no email address or token goes in a committed file.
+Those values are **secrets**: set them with `npx wrangler secret put <NAME>` in
+production, or put them in `.dev.vars` (gitignored) for `wrangler dev`.
+
+| Name | Kind | Meaning |
+|---|---|---|
+| `SHORTCUT_TOKEN` | secret | Bearer token the iPhone Shortcut sends. |
+| `ALLOWED_SENDERS` | secret | Comma-separated, case-insensitive list of addresses whose email is accepted (Phase 2 intake). If it's missing or empty, all email is rejected and an error is logged. |
+| `CONFIRM_TO` | secret | Where confirmation emails go. Must be a verified Email Routing destination. If it's missing, uploads still succeed but no confirmation email is sent (`batch-done` returns `emailed: false`). |
+| `FROM_EMAIL` | var | Sender of confirmation emails (`upto@mayamarkusmalone.com`). |
+| `TZ_DEFAULT` | var | Zone used when a timestamp is missing or has no offset. |
+
+The `[[send_email]]` binding has no `destination_address`, so it can send to
+any verified destination. The Worker chooses `CONFIRM_TO` at send time.
+
+Email intake (Phase 2) accepts a message only if **both** of these hold:
+- the From address exactly matches `ALLOWED_SENDERS` (`isAllowedSender`)
+- Cloudflare's `Authentication-Results` header shows SPF or DKIM passing for the
+  sender's domain (`authPassesFor`), so a forged From can't post
+
+Anything else is dropped silently, with no reply or bounce.
+
 ## Local development
 
 No Cloudflare account is needed for any of this. `wrangler dev` simulates D1, R2
@@ -42,6 +66,8 @@ npm install
 ```bash
 cp .dev.vars.example .dev.vars
 ```
+
+Then edit `.dev.vars` with your real addresses. The file is gitignored.
 
 Apply the schema to the local D1:
 
@@ -114,10 +140,13 @@ npx wrangler d1 execute upto --local --command "SELECT day, taken_at, kind, titl
 2. `npx wrangler d1 create upto` → paste the `database_id` into `wrangler.toml`.
 3. `npx wrangler r2 bucket create upto-media`
 4. `npx wrangler d1 execute upto --remote --file=schema.sql`
-5. Email Routing: enable it for mayamarkusmalone.com and verify your own address as a
-   destination. Put that address in `OWNER_EMAIL` and in `[[send_email]] destination_address`.
-6. Generate a long random token and store it as a secret. Don't put it in any file:
-   `openssl rand -base64 32`, then `npx wrangler secret put SHORTCUT_TOKEN`.
+5. Email Routing: verify the confirmation address as a destination (it's what
+   `CONFIRM_TO` will hold).
+6. Set the three secrets. Each command prompts for the value, so it never lands
+   in a file or your shell history:
+   - `openssl rand -base64 32`, then `npx wrangler secret put SHORTCUT_TOKEN`
+   - `npx wrangler secret put ALLOWED_SENDERS` (e.g. `you@example.com,work@example.com`)
+   - `npx wrangler secret put CONFIRM_TO` (your verified destination address)
 7. Uncomment the `routes` custom-domain block in `wrangler.toml`.
 8. `npx wrangler deploy`
 
