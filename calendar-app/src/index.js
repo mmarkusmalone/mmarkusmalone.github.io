@@ -11,6 +11,10 @@ import {
   dayFor, parseAudience, parseFlag, splitNote, batchSummary,
   extFor, mediaKey, AUDIENCE_LABEL,
 } from "./logic.js";
+import {
+  SESSION_COOKIE, levelForPassword, signSession, verifySession, readCookie,
+  sessionCookie, clearCookie, postForClient, parseRange,
+} from "./session.js";
 
 const MAX_VIDEO_SECONDS = 30;
 const DURATION_GRACE = 0.5; // iOS reports a "30s" clip as 30.03 etc.
@@ -29,10 +33,30 @@ export default {
         case "POST /api/batch-done":
           return (await authFail(request, env)) || (await handleBatchDone(request, env));
 
-        // TODO Phase 3: GET / → calendar front end (static page served by this Worker).
-        // TODO Phase 3: POST /login → one of 3 passwords → signed cookie with audience level.
-        // TODO Phase 3: GET /api/posts?from=YYYY-MM-DD&to=YYYY-MM-DD → posts visible at the cookie's level.
-        // TODO Phase 3: GET /media/<key> → stream from R2 after checking the post's audience.
+        // ---- Phase 3: the calendar, behind 3 passwords
+        case "GET /login":
+          return loginPage();
+        case "POST /login":
+          return handleLogin(request, env);
+        case "POST /logout":
+        case "GET /logout":
+          return new Response(null, { status: 303, headers: { location: "/login", "set-cookie": clearCookie() } });
+      }
+
+      const level = await sessionLevel(request, env);
+      if (route === "GET /api/session") return json({ level }, level ? 200 : 401);
+      if (route === "GET /api/posts") return level ? handlePosts(url, env, level) : json({ error: "Log in first" }, 401);
+      if (request.method === "GET" && url.pathname.startsWith("/media/")) {
+        return level ? handleMedia(request, url, env, level) : new Response("Log in first", { status: 401 });
+      }
+      if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+        if (!level) return Response.redirect(new URL("/login", url).toString(), 302);
+        const page = await env.ASSETS.fetch(new Request(new URL("/", url), request));
+        const res = new Response(page.body, page);
+        res.headers.set("cache-control", "private, no-store");
+        return res;
+      }
+      switch (route) {
         default:
           return json({ error: "Not found" }, 404);
       }
@@ -247,6 +271,109 @@ async function handleBatchDone(request, env) {
     emailError = String(err?.message || err);
   }
   return json({ ok: true, summary, count: posts.length, emailed, ...(emailError && { emailError }) });
+}
+
+// ---------------------------------------------------------------- calendar (Phase 3)
+
+async function sessionLevel(request, env) {
+  return verifySession(readCookie(request.headers.get("cookie"), SESSION_COOKIE), env.SESSION_SECRET);
+}
+
+async function handleLogin(request, env) {
+  const form = await request.formData().catch(() => new FormData());
+  const level = await levelForPassword(form.get("password"), env);
+  if (!level || !env.SESSION_SECRET) {
+    await new Promise((r) => setTimeout(r, 700)); // slow down password guessing
+    return loginPage(true, 401);
+  }
+  return new Response(null, {
+    status: 303,
+    headers: { location: "/", "set-cookie": sessionCookie(await signSession(level, env.SESSION_SECRET)) },
+  });
+}
+
+async function handlePosts(url, env, level) {
+  const range = parseRange(url.searchParams.get("from"), url.searchParams.get("to"));
+  if (!range) return json({ error: "Use ?from=YYYY-MM-DD&to=YYYY-MM-DD (70 days max)" }, 400);
+  const { results } = await env.DB
+    .prepare(`SELECT id, day, taken_at, kind, title, body, audience, unfinished, poster_key, width, height
+              FROM posts WHERE day BETWEEN ? AND ? AND audience <= ? AND deleted_at IS NULL
+              ORDER BY day, taken_at`)
+    .bind(range.from, range.to, level).all();
+  return json({ level, posts: results.map(postForClient) }, 200, { "cache-control": "private, no-store" });
+}
+
+// Streams a photo/video from R2 only if the viewer's level can see that post.
+// Supports Range requests so videos can seek.
+async function handleMedia(request, url, env, level) {
+  const id = url.pathname.slice("/media/".length);
+  if (!/^[0-9a-f-]{36}$/.test(id)) return new Response("Not found", { status: 404 });
+  const row = await env.DB
+    .prepare("SELECT media_key, poster_key, audience FROM posts WHERE id = ? AND deleted_at IS NULL")
+    .bind(id).first();
+  if (!row || row.audience > level) return new Response("Not found", { status: 404 });
+  const key = url.searchParams.get("poster") ? row.poster_key : row.media_key;
+  if (!key) return new Response("Not found", { status: 404 });
+
+  const obj = await env.MEDIA.get(key, { range: request.headers, onlyIf: request.headers });
+  if (!obj) return new Response("Not found", { status: 404 });
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  headers.set("etag", obj.httpEtag);
+  headers.set("accept-ranges", "bytes");
+  headers.set("cache-control", "private, max-age=86400");
+  if (!("body" in obj)) return new Response(null, { status: 304, headers });
+  if (obj.range && request.headers.has("range")) {
+    const start = obj.range.offset ?? 0;
+    const length = obj.range.length ?? obj.size - start;
+    headers.set("content-range", `bytes ${start}-${start + length - 1}/${obj.size}`);
+    headers.set("content-length", String(length));
+    return new Response(obj.body, { status: 206, headers });
+  }
+  headers.set("content-length", String(obj.size));
+  return new Response(obj.body, { headers });
+}
+
+function loginPage(failed = false, status = 200) {
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Up to</title>
+  <link rel="stylesheet" href="https://mayamarkusmalone.com/style.css">
+  <link rel="stylesheet" href="https://use.typekit.net/lle1kea.css">
+  <style>
+    .login { width: min(760px, calc(100vw - 48px)); margin: 0 auto; padding: 12vh 0 48px; }
+    .login p, .login label { font-size: clamp(1.2rem, 2vw, 2rem); line-height: 1.5; margin: 0; font-weight: 300; }
+    .login form { margin-top: 1.2rem; display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+    .login input {
+      font: inherit; font-size: clamp(1.1rem, 1.8vw, 1.6rem); font-weight: 300; color: inherit; background: transparent;
+      border: none; border-bottom: 1.5px solid currentColor; padding: 4px 0; min-width: 0; flex: 1 1 260px; outline: none;
+    }
+    .login button {
+      all: unset; cursor: pointer; color: #0077b6; text-decoration: underline; text-underline-offset: .18em;
+      text-decoration: none; font-size: clamp(1.3rem, 2.2vw, 2rem); line-height: 1; padding: 0 4px;
+    }
+    .login button:hover { color: #005b8d; }
+    .login .err { color: #b3261e; font-size: 1rem; margin-top: .8rem; }
+  </style>
+</head>
+<body class="home-page light-theme">
+  <script src="https://mayamarkusmalone.com/theme.js"></script>
+  <main class="login">
+    <p>What I've been up to.</p>
+    <form method="post" action="/login">
+      <label for="pw" class="visually-hidden" style="position:absolute;left:-9999px">Password</label>
+      <input id="pw" name="password" type="password" placeholder="Password" autocomplete="current-password" autofocus required>
+      <button type="submit" aria-label="Log in">&rarr;</button>
+    </form>
+    ${failed ? '<p class="err">That password didn’t work.</p>' : ""}
+  </main>
+</body>
+</html>`;
+  return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
 // ---------------------------------------------------------------- email

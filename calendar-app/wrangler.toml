@@ -10,6 +10,13 @@ routes = [
   { pattern = "upto.mayamarkusmalone.com", custom_domain = true }
 ]
 
+# The calendar page (public/index.html). Every request runs the Worker first,
+# so the page is only served after a password login.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
 [vars]
 FROM_EMAIL = "upto@mayamarkusmalone.com"   # sender for confirmation emails (must be on a domain with Email Routing)
 TZ_DEFAULT = "America/New_York"            # zone used when a timestamp is missing or has no offset
@@ -20,6 +27,8 @@ TZ_DEFAULT = "America/New_York"            # zone used when a timestamp is missi
 #   SHORTCUT_TOKEN   bearer token the iPhone Shortcut sends
 #   ALLOWED_SENDERS  comma-separated addresses whose email is accepted (Phase 2)
 #   CONFIRM_TO       where confirmation emails go (a verified Email Routing destination)
+#   PASSWORD_FRIENDS / PASSWORD_CLOSE / PASSWORD_ME   the 3 calendar passwords
+#   SESSION_SECRET   signs the login cookie (any long random string)
 
 [[d1_databases]]
 binding = "DB"
