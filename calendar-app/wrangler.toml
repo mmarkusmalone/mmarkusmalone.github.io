@@ -1,0 +1,35 @@
+# upto — private photo + notes diary at upto.mayamarkusmalone.com
+# Nothing here is deployed yet. Fill in the placeholders once the Cloudflare
+# account and DNS are set up (see README.md).
+
+name = "upto"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Custom domain. Uncomment after mayamarkusmalone.com is on Cloudflare DNS.
+# routes = [
+#   { pattern = "upto.mayamarkusmalone.com", custom_domain = true }
+# ]
+
+[vars]
+OWNER_EMAIL = "owner@example.com"            # PLACEHOLDER: your verified destination address
+FROM_EMAIL  = "upto@mayamarkusmalone.com"    # sender for confirmation emails (must be on a domain with Email Routing)
+TZ_DEFAULT  = "America/New_York"             # PLACEHOLDER: zone used when a timestamp is missing or has no offset
+
+# Secrets (never in this file):
+#   npx wrangler secret put SHORTCUT_TOKEN
+# For `wrangler dev`, put SHORTCUT_TOKEN=... in .dev.vars (gitignored).
+
+[[d1_databases]]
+binding = "DB"
+database_name = "upto"
+database_id = "00000000-0000-0000-0000-000000000000"   # PLACEHOLDER: from `npx wrangler d1 create upto`
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "upto-media"                             # PLACEHOLDER: `npx wrangler r2 bucket create upto-media`
+
+[[send_email]]
+name = "EMAIL"
+destination_address = "owner@example.com"              # PLACEHOLDER: must be a verified Email Routing destination
