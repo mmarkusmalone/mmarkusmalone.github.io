@@ -256,3 +256,17 @@ export function authPassesFor(headers, from) {
   }
   return false;
 }
+
+/**
+ * Notes sent in the same batch as photos/videos are about those photos, so they
+ * take the photos' date and time (the latest one) instead of when they were sent.
+ * Returns the notes that need to move: [{ id, day, taken_at, tz_offset_min }].
+ */
+export function notesFollowMedia(posts) {
+  const media = posts.filter((p) => p.kind === "photo" || p.kind === "video");
+  if (!media.length) return [];
+  const anchor = media.reduce((a, b) => (Date.parse(b.taken_at) > Date.parse(a.taken_at) ? b : a));
+  return posts
+    .filter((p) => p.kind === "note" && (p.day !== anchor.day || p.taken_at !== anchor.taken_at))
+    .map((p) => ({ id: p.id, day: anchor.day, taken_at: anchor.taken_at, tz_offset_min: anchor.tz_offset_min }));
+}

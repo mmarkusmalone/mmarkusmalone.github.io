@@ -211,3 +211,17 @@ test("authentication results: SPF or DKIM must pass for the sender's domain", ()
   assert.equal(authPassesFor(undefined, "a@example.com"), false);
   assert.equal(authPassesFor(okHeader, ""), false);
 });
+
+test("notesFollowMedia: a note sent with photos takes the latest photo's date", async () => {
+  const { notesFollowMedia } = await import("../src/logic.js");
+  const posts = [
+    { id: "p1", kind: "photo", day: "2026-11-20", taken_at: "2026-11-20T14:00:00-05:00", tz_offset_min: -300 },
+    { id: "p2", kind: "photo", day: "2026-11-20", taken_at: "2026-11-20T16:30:00-05:00", tz_offset_min: -300 },
+    { id: "n1", kind: "note", day: "2026-12-07", taken_at: "2026-12-07T21:00:00-05:00", tz_offset_min: -300 },
+  ];
+  assert.deepEqual(notesFollowMedia(posts), [
+    { id: "n1", day: "2026-11-20", taken_at: "2026-11-20T16:30:00-05:00", tz_offset_min: -300 },
+  ]);
+  assert.deepEqual(notesFollowMedia(posts.filter((p) => p.kind === "note")), []);
+  assert.deepEqual(notesFollowMedia(posts.slice(0, 2)), []);
+});

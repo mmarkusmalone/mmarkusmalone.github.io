@@ -198,8 +198,6 @@
     }
     .tb-note .ti { font-weight: 500; }
     .tb-note .tx { margin: 0; }
-    .tb-note .tag { margin-top: auto; padding-top: 6px; font-size: 0.68rem; color: var(--muted); }
-    .tb-note .tag.pub { color: var(--blue); }
     .empty-day { color: var(--muted); font-size: 1.1rem; padding: 40px 0; }
 
     .scatter video { position: absolute; object-fit: cover; display: block; }
@@ -461,8 +459,7 @@
       meter.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;height:auto';
       document.body.appendChild(meter); // outside the collage, which gets rebuilt on every pass
       const noteHTML = it => {
-        const tag = it.vis === 'private' ? '<span class="tag">just me</span>' : it.vis === 'close' ? '<span class="tag">close friends</span>' : (it.unfinished ? '<span class="tag pub">→ unfinished thoughts</span>' : '');
-        return `${it.title ? `<span class="ti">${esc(it.title)}</span>` : ''}<p class="tx">${esc(it.text)}</p>${tag}`;
+        return `${it.title ? `<span class="ti">${esc(it.title)}</span>` : ''}<p class="tx">${esc(it.text)}</p>`;
       };
       const heightAt = (it, w) => { meter.className = 'tb-note'; meter.style.width = w + 'px'; meter.innerHTML = noteHTML(it); return meter.scrollHeight; };
       const widthFor = (it, h) => {

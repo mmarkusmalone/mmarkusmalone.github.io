@@ -9,7 +9,7 @@
 import { EmailMessage } from "cloudflare:email";
 import PostalMime from "postal-mime";
 import {
-  dayFor, parseAudience, parseFlag, splitNote, batchSummary,
+  dayFor, parseAudience, parseFlag, splitNote, batchSummary, notesFollowMedia,
   extFor, mediaKey, AUDIENCE_LABEL, dayLabel,
   parseAllowedSenders, isAllowedSender, authPassesFor, audienceFromAddresses,
 } from "./logic.js";
@@ -247,10 +247,19 @@ async function handleBatchDone(request, env) {
   if (!batch) return json({ error: "Missing 'batch'" }, 400);
 
   const { results: posts } = await env.DB
-    .prepare(`SELECT id, kind, day, audience, title, taken_at FROM posts
+    .prepare(`SELECT id, kind, day, audience, title, taken_at, tz_offset_min FROM posts
               WHERE batch_id = ? AND deleted_at IS NULL ORDER BY rowid`)
     .bind(batch).all();
   if (!posts.length) return json({ error: "No posts in that batch" }, 404);
+
+  // A note sent along with photos goes on the photos' day, not the day it was sent.
+  const moves = notesFollowMedia(posts);
+  if (moves.length) {
+    await env.DB.batch(moves.map((m) => env.DB
+      .prepare("UPDATE posts SET day = ?, taken_at = ?, tz_offset_min = ? WHERE id = ?")
+      .bind(m.day, m.taken_at, m.tz_offset_min, m.id)));
+    for (const m of moves) Object.assign(posts.find((p) => p.id === m.id), m);
+  }
 
   const summary = batchSummary(posts);
   const { emailed, emailError } = await confirm(env, summary, posts, batch);
