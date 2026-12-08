@@ -928,70 +928,85 @@ document.querySelectorAll('.album').forEach(album => {
     });
 });
 
-// Masonry collage for an open album. Photos are absolutely positioned so an
-// expanded photo can grow in place and the rest wrap around it with no white
-// gaps: tall photos span two columns (the third keeps flowing beside them),
-// wide photos span all columns, and any column that ends short of the
-// expanded photo has its last photo stretched down to meet it (cropped by
-// object-fit: cover rather than distorted).
-const PHOTO_GAP = 12;
-
+// Row collage for an open album, the same packing as the upto day view:
+// photos keep their real shape and fill rows that each run the full width,
+// every row scaled so its photos end flush. Photos are absolutely positioned
+// so an expanded photo can grow in place and the rest slide around it; an
+// expanded photo gets a row to itself.
 function layoutAlbum(grid) {
     const width = grid.clientWidth;
     if (!width) return;
 
-    const columns = width < 500 ? 2 : 3;
-    const columnWidth = (width - PHOTO_GAP * (columns - 1)) / columns;
-    const heights = new Array(columns).fill(0);
-    const lastInColumn = new Array(columns).fill(null);
-    const placed = [];
+    const gap = width > 600 ? 8 : 6;
+    const targetHeight = Math.max(140, Math.min(280, width / 4.2));
+    const maxExpanded = window.innerHeight * 0.85;
 
-    grid.querySelectorAll('.album-photo').forEach(photo => {
+    const items = [...grid.querySelectorAll('.album-photo')].map(photo => {
         const img = photo.querySelector('img');
-        // Until an image loads, assume a 4:3 landscape photo
-        const ratio = img.naturalWidth ? img.naturalHeight / img.naturalWidth : 0.75;
-        const span = photo.classList.contains('expanded')
-            ? (ratio > 1 ? Math.min(2, columns) : columns)
-            : 1;
-
-        // Pick the run of `span` adjacent columns that lets the photo sit highest
-        let start = 0;
-        let top = Infinity;
-        for (let c = 0; c + span <= columns; c++) {
-            const runTop = Math.max(...heights.slice(c, c + span));
-            if (runTop < top) {
-                top = runTop;
-                start = c;
-            }
-        }
-
-        const w = span * columnWidth + (span - 1) * PHOTO_GAP;
-        let h = w * ratio;
-        if (span > 1) h = Math.min(h, window.innerHeight * 0.85);
-
-        // Close any gap above a spanning photo by stretching the photo above it
-        for (let c = start; c < start + span; c++) {
-            const gap = top - heights[c];
-            if (gap > 0 && lastInColumn[c]) lastInColumn[c].h += gap;
-        }
-
-        const entry = { photo, x: start * (columnWidth + PHOTO_GAP), y: top, w, h };
-        placed.push(entry);
-        for (let c = start; c < start + span; c++) {
-            heights[c] = top + h + PHOTO_GAP;
-            lastInColumn[c] = entry;
-        }
+        // Until an image loads, assume a 3:2 landscape photo
+        const aspect = img.naturalWidth ? img.naturalWidth / img.naturalHeight : 1.5;
+        return { photo, aspect, expanded: photo.classList.contains('expanded') };
     });
 
-    placed.forEach(({ photo, x, y, w, h }) => {
-        photo.style.transform = `translate(${x}px, ${y}px)`;
-        photo.style.width = `${w}px`;
-        photo.style.height = `${h}px`;
-        photo.dataset.top = y;
-        photo.dataset.height = h;
+    // Greedy rows: keep adding photos until the row is at least the full width at the target height
+    const rows = [];
+    let row = [];
+    let sum = 0;
+    items.forEach(item => {
+        if (item.expanded) {
+            if (row.length) rows.push(row);
+            rows.push([item]);
+            row = [];
+            sum = 0;
+            return;
+        }
+        row.push(item);
+        sum += item.aspect;
+        if (sum * targetHeight + gap * (row.length - 1) >= width) {
+            rows.push(row);
+            row = [];
+            sum = 0;
+        }
+    });
+    if (row.length) {
+        // A short last row would blow up huge; fold it into the row above instead
+        const prev = rows[rows.length - 1];
+        const tooTall = (width - gap * (row.length - 1)) / sum > targetHeight * 1.5;
+        if (prev && !prev[0].expanded && tooTall) prev.push(...row);
+        else rows.push(row);
+    }
+
+    let y = 0;
+    rows.forEach(r => {
+        if (r[0].expanded) {
+            // Full width, unless that makes it taller than the screen: then narrower and centered
+            const { photo, aspect } = r[0];
+            const h = Math.min(width / aspect, maxExpanded);
+            const w = h * aspect;
+            placePhoto(photo, (width - w) / 2, y, w, h);
+            y += h + gap;
+            return;
+        }
+        const h = (width - gap * (r.length - 1)) / r.reduce((total, item) => total + item.aspect, 0);
+        let x = 0;
+        r.forEach((item, i) => {
+            // The last photo soaks up rounding so the row ends exactly flush
+            const w = i === r.length - 1 ? width - x : item.aspect * h;
+            placePhoto(item.photo, x, y, w, h);
+            x += w + gap;
+        });
+        y += h + gap;
     });
 
-    grid.style.height = `${Math.max(0, Math.max(...heights) - PHOTO_GAP)}px`;
+    grid.style.height = `${Math.max(0, y - gap)}px`;
+}
+
+function placePhoto(photo, x, y, w, h) {
+    photo.style.transform = `translate(${x}px, ${y}px)`;
+    photo.style.width = `${w}px`;
+    photo.style.height = `${h}px`;
+    photo.dataset.top = y;
+    photo.dataset.height = h;
 }
 
 function scheduleLayout(grid) {
@@ -1035,12 +1050,13 @@ function animateLayout(grid) {
     grid.animationTimer = setTimeout(() => grid.classList.remove('animating'), 550);
 }
 
-// Photo +/- buttons: expand one photo in place, only one at a time on the page
+// Clicking anywhere on a photo (or its +/- button, for keyboard users) expands
+// it in place, only one at a time on the page; clicking it again collapses it
 document.addEventListener('click', event => {
-    const btn = event.target.closest('.photo-expand');
-    if (!btn) return;
+    const photo = event.target.closest('.album-photo');
+    if (!photo) return;
+    const btn = photo.querySelector('.photo-expand');
 
-    const photo = btn.closest('.album-photo');
     const wasExpanded = photo.classList.contains('expanded');
     const grids = new Set([photo.closest('.album-photos')]);
 
