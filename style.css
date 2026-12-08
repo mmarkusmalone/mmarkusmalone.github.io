@@ -19,6 +19,19 @@ body {
     transition: background-color 0.2s ease, color 0.2s ease;
 }
 
+/* Link colors: one set per theme so every link, caption and button blue changes together */
+:root {
+    --link: #0077b6;
+    --link-hover: #005b8d;
+    --link-visited: #5b7a99;
+}
+
+body.dark-theme {
+    --link: #4fb3ea;
+    --link-hover: #8dcff5;
+    --link-visited: #8fa9c6;
+}
+
 body.light-theme {
     background: #ffffff;
     color: #111111;
@@ -838,7 +851,7 @@ ul.writing-list .writing-desc {
 ul.writing-list .read-btn {
     background: transparent;
     border: none;
-    color: #0077b6;
+    color: var(--link);
     cursor: pointer;
     font-size: 1rem;
     padding: 0;
@@ -848,7 +861,7 @@ ul.writing-list .read-btn {
 }
 
 ul.writing-list .read-btn:hover {
-    color: #005b8d;
+    color: var(--link-hover);
 }
 
 .story-card {
@@ -1211,7 +1224,7 @@ ul.writing-list .read-btn:hover {
 
 body.light-theme a,
 body.dark-theme a {
-    color: #0077b6;
+    color: var(--link);
     text-decoration: underline;
     text-underline-offset: 0.18em;
     text-decoration-thickness: 1.5px;
@@ -1222,13 +1235,13 @@ body.light-theme a:hover,
 body.dark-theme a:hover,
 body.light-theme a:focus,
 body.dark-theme a:focus {
-    color: #005b8d;
+    color: var(--link-hover);
     text-decoration: underline;
 }
 
 body.light-theme a:visited,
 body.dark-theme a:visited {
-    color: #5b7a99;
+    color: var(--link-visited);
     text-decoration: underline;
 }
 
@@ -1395,7 +1408,7 @@ body.dark-theme .spotify-artist {
 }
 /* Header link styling on pages without the light-theme body class (resume) */
 .site-nav a {
-    color: #0077b6;
+    color: var(--link);
     text-decoration: underline;
     text-underline-offset: 0.18em;
     text-decoration-thickness: 1.5px;
@@ -1404,7 +1417,7 @@ body.dark-theme .spotify-artist {
 
 .site-nav a:hover,
 .site-nav a:focus {
-    color: #005b8d;
+    color: var(--link-hover);
 }
 
 /* Pages with a big centered title: leave room so the nav doesn't cover it */
@@ -1918,7 +1931,7 @@ body.dark-theme .home-footer a.spotify-link {
     top: 0;
     left: 0;
     /* Hint only shows while a link is hovered, so use the link hover color (see a:hover) */
-    color: #005b8d;
+    color: var(--link-hover);
     font-size: 0.8rem;
     font-weight: 300;
     line-height: 1.3;
@@ -1937,12 +1950,12 @@ body.dark-theme .home-footer a.spotify-link {
 /* Homepage links (index.html only, via .home-main) keep the same blue after they've been visited */
 body.light-theme .home-main .home-copy a:visited,
 body.dark-theme .home-main .home-copy a:visited {
-    color: #0077b6;
+    color: var(--link);
 }
 
 body.light-theme .home-main .home-copy a:visited:hover,
 body.dark-theme .home-main .home-copy a:visited:hover {
-    color: #005b8d;
+    color: var(--link-hover);
 }
 
 /* Homepage intro: name + contact lines as one group, then a bigger break before the rest */
