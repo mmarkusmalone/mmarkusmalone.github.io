@@ -38,6 +38,10 @@ export default {
         case "POST /api/batch-done":
           return (await authFail(request, env)) || (await handleBatchDone(request, env));
 
+        // ---- Phase 4: public feed for the "Unfinished thoughts" page on mayamarkusmalone.com
+        case "GET /api/unfinished":
+          return handleUnfinished(request, env);
+
         // ---- Phase 3: the calendar, behind 3 passwords
         case "GET /login":
           return loginPage();
@@ -408,6 +412,23 @@ function describe(posts) {
 function offsetMinutes(iso) {
   const m = /([+-])(\d{2}):(\d{2})$/.exec(iso);
   return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+}
+
+// ---------------------------------------------------------------- unfinished thoughts (Phase 4)
+
+// Notes sent to uf@ are public on purpose, whatever calendar tier they're in,
+// except private ones (priv@ / "private" reply), which never appear here.
+async function handleUnfinished(request, env) {
+  const { results } = await env.DB
+    .prepare(`SELECT id, day, taken_at, title, body FROM posts
+              WHERE kind = 'note' AND unfinished = 1 AND audience < 3 AND deleted_at IS NULL
+              ORDER BY day DESC, taken_at DESC LIMIT 200`)
+    .all();
+  // Public data, so any page may read it (the writing page on mayamarkusmalone.com does).
+  const headers = { "cache-control": "public, max-age=300", "access-control-allow-origin": "*" };
+  return json({
+    notes: results.map((r) => ({ id: r.id, day: r.day, time: String(r.taken_at).slice(11, 16), title: r.title || "", text: r.body || "" })),
+  }, 200, headers);
 }
 
 // ---------------------------------------------------------------- calendar (Phase 3)
