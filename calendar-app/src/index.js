@@ -7,14 +7,19 @@
 // Everything else is 404 for now. Later phases are stubbed below.
 
 import { EmailMessage } from "cloudflare:email";
+import PostalMime from "postal-mime";
 import {
   dayFor, parseAudience, parseFlag, splitNote, batchSummary,
-  extFor, mediaKey, AUDIENCE_LABEL,
+  extFor, mediaKey, AUDIENCE_LABEL, dayLabel,
+  parseAllowedSenders, isAllowedSender, authPassesFor, audienceFromAddresses,
 } from "./logic.js";
 import {
   SESSION_COOKIE, levelForPassword, signSession, verifySession, readCookie,
   sessionCookie, clearCookie, postForClient, parseRange,
 } from "./session.js";
+import {
+  cleanEmailBody, htmlToText, dayForEmail, findRef, messageIds, parseReplyCommand, addDaysToDay,
+} from "./email.js";
 
 const MAX_VIDEO_SECONDS = 30;
 const DURATION_GRACE = 0.5; // iOS reports a "30s" clip as 30.03 etc.
@@ -66,28 +71,14 @@ export default {
     }
   },
 
-  // TODO Phase 2: email intake. Cloudflare Email Routing sends mail for
-  // friends@ / close@ / priv@ / uf@ here. Plan:
-  //   1. Gate (both required, else silently drop: no reply, no bounce, so
-  //      spammers learn nothing; just `return` without message.setReject):
-  //        - isAllowedSender(message.headers.get("from"), env.ALLOWED_SENDERS)
-  //        - authPassesFor(<all Authentication-Results headers>, from): SPF or
-  //          DKIM must pass for the From domain, so a spoofed From can't post.
-  //          Cloudflare Email Routing adds Authentication-Results on arrival.
-  //   2. audienceFromAddresses(all To/Cc) decides audience + unfinished.
-  //   3. If In-Reply-To matches confirmations.message_id (or the quoted
-  //      "ref: upto-xxxxxxxx" matches confirmations.ref) → edit those posts.
-  //   4. Otherwise insert a 'note' post (source='email'), day from the Date header.
-  //   Fail closed: if the ALLOWED_SENDERS secret is missing or empty, drop
-  //   everything and log console.error("ALLOWED_SENDERS secret is not set; rejecting all email").
-  // async email(message, env, ctx) {
-  //   const allowed = parseAllowedSenders(env.ALLOWED_SENDERS);
-  //   if (!allowed.length) { console.error("ALLOWED_SENDERS secret is not set; rejecting all email"); return; }
-  //   const from = message.headers.get("from");
-  //   const authResults = [...message.headers].filter(([k]) => k === "authentication-results").map(([, v]) => v);
-  //   if (!isAllowedSender(from, allowed) || !authPassesFor(authResults, from)) return; // drop silently
-  //   ...
-  // },
+  // Email intake: Cloudflare Email Routing sends mail for friends@ / close@ / priv@ / uf@ here.
+  async email(message, env, ctx) {
+    try {
+      await handleEmail(message, env);
+    } catch (err) {
+      console.error("email intake failed:", err);
+    }
+  },
 };
 
 // ---------------------------------------------------------------- handlers
@@ -258,19 +249,165 @@ async function handleBatchDone(request, env) {
   if (!posts.length) return json({ error: "No posts in that batch" }, 404);
 
   const summary = batchSummary(posts);
-  let emailed = false;
-  let emailError = null;
+  const { emailed, emailError } = await confirm(env, summary, posts, batch);
+  return json({ ok: true, summary, count: posts.length, emailed, ...(emailError && { emailError }) });
+}
+
+// Send a confirmation email about `posts` and remember it, so replying to it can edit them.
+async function confirm(env, summary, posts, batch = null, extraLines = []) {
   try {
-    const { messageId, ref } = await sendConfirmation(env, summary, posts);
+    const { messageId, ref } = await sendConfirmation(env, summary, posts, extraLines);
     await env.DB.batch(posts.map((p) =>
       env.DB.prepare("INSERT OR IGNORE INTO confirmations (message_id, ref, post_id, batch_id) VALUES (?, ?, ?, ?)")
         .bind(messageId, ref, p.id, batch)));
-    emailed = true;
+    return { emailed: true };
   } catch (err) {
     console.error("confirmation email failed:", err);
-    emailError = String(err?.message || err);
+    return { emailed: false, emailError: String(err?.message || err) };
   }
-  return json({ ok: true, summary, count: posts.length, emailed, ...(emailError && { emailError }) });
+}
+
+// ---------------------------------------------------------------- email intake (Phase 2)
+
+async function handleEmail(message, env) {
+  // 1. Gate: only the allowed senders, and only if SPF or DKIM proves it's really them.
+  const allowed = parseAllowedSenders(env.ALLOWED_SENDERS);
+  if (!allowed.length) { console.error("ALLOWED_SENDERS secret is not set; rejecting all email"); return; }
+  const from = message.headers.get("from");
+  const authResults = message.headers.get("authentication-results");
+  if (!isAllowedSender(from, allowed) || !authPassesFor(authResults, from)) {
+    console.log("email dropped: sender not allowed or not authenticated");
+    return; // silently: no reply, no bounce
+  }
+
+  const raw = await new Response(message.raw).arrayBuffer();
+  const mail = await PostalMime.parse(raw);
+  const msgId = String(mail.messageId || message.headers.get("message-id") || crypto.randomUUID()).replace(/^<|>$/g, "");
+
+  // Sending to two of our addresses at once (e.g. friends@ + uf@) delivers the same
+  // email to this Worker once per address. Handle each Message-ID only once.
+  const seen = await env.DB.prepare("INSERT OR IGNORE INTO emails_seen (message_id) VALUES (?)").bind(msgId).run();
+  if (!seen.meta?.changes) return;
+
+  const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "+00:00");
+  const written = cleanEmailBody(mail.text || htmlToText(mail.html));
+
+  // 2. A reply to one of our confirmation emails → edit those posts.
+  const replyIds = messageIds(message.headers.get("in-reply-to"), message.headers.get("references"));
+  const ref = findRef(mail.text || mail.html);
+  const targets = await confirmedPosts(env, replyIds, ref);
+  if (targets.length) return applyReply(env, targets, written, dayForEmail(message.headers.get("date") || mail.date, "", nowIso).day);
+
+  // 3. A new post. Which of our addresses it went to decides who sees it.
+  const ours = [message.to, ...(mail.to || []), ...(mail.cc || []), ...(mail.bcc || [])]
+    .map((a) => (typeof a === "string" ? a : a?.address)).filter(Boolean)
+    .filter((a) => /@mayamarkusmalone\.com$/i.test(a));
+  const locals = ours.map((a) => a.toLowerCase().split("@")[0]);
+  // Only mail to one of the four posting addresses can create a post. Anything else
+  // (e.g. a reply to upto@ that didn't match a confirmation) must never turn into a post.
+  if (!locals.some((l) => ["friends", "close", "priv", "uf"].includes(l))) {
+    if (replyIds.length || ref) {
+      await confirm(env, "Couldn't tell which post that reply was about", [], null, [
+        "Nothing was changed or posted.",
+        "Reply directly to the confirmation email for the post you want to change.",
+      ]);
+    }
+    return;
+  }
+  const { audience, unfinished } = audienceFromAddresses(ours);
+  const when = dayForEmail(message.headers.get("date") || mail.date, mail.subject, nowIso);
+  const tzOffsetMin = offsetMinutes(when.takenAt);
+  const batch = `email-${crypto.randomUUID()}`;
+  const posts = [];
+
+  // Photos/videos attached to the email become posts too.
+  for (const att of mail.attachments || []) {
+    const type = String(att.mimeType || "").toLowerCase();
+    if (!/^(image|video)\//.test(type) || att.disposition === "inline" && !att.filename) continue;
+    const kind = type.startsWith("video/") ? "video" : "photo";
+    const id = crypto.randomUUID();
+    const key = mediaKey(when.day, id, extFor(att.filename, type, kind));
+    await env.MEDIA.put(key, att.content, { httpMetadata: { contentType: type }, customMetadata: { postId: id } });
+    const row = {
+      id, day: when.day, taken_at: when.takenAt, tz_offset_min: tzOffsetMin, kind, title: null, body: null,
+      audience, unfinished: 0, source: "email", media_key: key, poster_key: null,
+      width: null, height: null, duration_s: null, batch_id: batch,
+    };
+    await insertPost(env, row);
+    posts.push(row);
+  }
+
+  const { title, body } = splitNote(written);
+  if (body) {
+    const row = {
+      id: crypto.randomUUID(), day: when.day, taken_at: when.takenAt, tz_offset_min: tzOffsetMin, kind: "note",
+      title, body, audience, unfinished, source: "email", media_key: null, poster_key: null,
+      width: null, height: null, duration_s: null, batch_id: batch,
+    };
+    await insertPost(env, row);
+    posts.push(row);
+  }
+  if (!posts.length) return;
+
+  const extra = [];
+  if (unfinished) extra.push("Also posted to Unfinished thoughts (public).");
+  else if (locals.includes("uf") && locals.includes("priv")) extra.push("Kept off Unfinished thoughts because it went to priv@.");
+  await confirm(env, batchSummary(posts) + (unfinished ? " + Unfinished thoughts" : ""), posts, batch, extra);
+}
+
+// Posts covered by the confirmation email being replied to (by Message-ID, or the printed ref).
+async function confirmedPosts(env, ids, ref) {
+  if (!ids.length && !ref) return [];
+  const clauses = [], binds = [];
+  if (ids.length) { clauses.push(`c.message_id IN (${ids.map(() => "?").join(",")})`); binds.push(...ids); }
+  if (ref) { clauses.push("c.ref = ?"); binds.push(ref); }
+  const { results } = await env.DB.prepare(
+    `SELECT DISTINCT p.id, p.kind, p.day, p.audience, p.title, p.taken_at, p.media_key, p.poster_key
+     FROM confirmations c JOIN posts p ON p.id = c.post_id
+     WHERE (${clauses.join(" OR ")}) AND p.deleted_at IS NULL`).bind(...binds).all();
+  return results;
+}
+
+async function applyReply(env, posts, written, today) {
+  const cmd = parseReplyCommand(written, today);
+  const ids = posts.map((p) => p.id);
+  const inList = ids.map(() => "?").join(",");
+  if (!cmd) {
+    return confirm(env, "Didn't catch that", posts, null, [
+      "Reply with one of these as the first line:",
+      "  delete · private · close · friends · move to 12/3 (or yesterday)",
+    ]);
+  }
+  if (cmd.action === "delete") {
+    await env.DB.prepare(`UPDATE posts SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id IN (${inList})`).bind(...ids).run();
+    const keys = posts.flatMap((p) => [p.media_key, p.poster_key]).filter(Boolean);
+    if (keys.length) await env.MEDIA.delete(keys);
+    return confirm(env, `Deleted ${describe(posts)}`, [], null);
+  }
+  if (cmd.action === "audience") {
+    // A post made private also leaves Unfinished thoughts (same rule as priv@).
+    await env.DB.prepare(`UPDATE posts SET audience = ?, unfinished = CASE WHEN ? = 3 THEN 0 ELSE unfinished END WHERE id IN (${inList})`)
+      .bind(cmd.audience, cmd.audience, ...ids).run();
+    const updated = posts.map((p) => ({ ...p, audience: cmd.audience }));
+    return confirm(env, `Now ${AUDIENCE_LABEL[cmd.audience]}: ${describe(posts)}`, updated, null);
+  }
+  if (cmd.action === "move") {
+    await env.DB.batch(posts.map((p) => env.DB
+      .prepare("UPDATE posts SET day = ?, taken_at = ? WHERE id = ?")
+      .bind(cmd.day, cmd.day + String(p.taken_at).slice(10), p.id)));
+    const updated = posts.map((p) => ({ ...p, day: cmd.day }));
+    return confirm(env, `Moved to ${dayLabel(cmd.day)}: ${describe(posts)}`, updated, null);
+  }
+}
+
+// "2 photos and a note from Dec 5"
+function describe(posts) {
+  return batchSummary(posts).replace(/^Saved /, "").replace(/ to /, " from ").replace(/ \([^)]*\)$/, "");
+}
+
+function offsetMinutes(iso) {
+  const m = /([+-])(\d{2}):(\d{2})$/.exec(iso);
+  return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
 }
 
 // ---------------------------------------------------------------- calendar (Phase 3)
@@ -378,7 +515,7 @@ function loginPage(failed = false, status = 200) {
 
 // ---------------------------------------------------------------- email
 
-async function sendConfirmation(env, summary, posts) {
+async function sendConfirmation(env, summary, posts, extraLines = []) {
   if (!env.EMAIL) throw new Error("EMAIL binding not configured");
   const from = env.FROM_EMAIL || "upto@mayamarkusmalone.com";
   const to = String(env.CONFIRM_TO || "").trim();
@@ -398,7 +535,12 @@ async function sendConfirmation(env, summary, posts) {
     "",
     ...lines,
     "",
-    "Reply to this email to fix anything (coming soon).",
+    ...extraLines,
+    ...(extraLines.length ? [""] : []),
+    ...(posts.length ? [
+      "To fix this, reply with one of these as the first line:",
+      "  delete · private · close · friends · move to 12/3 (or yesterday)",
+    ] : []),
     `ref: upto-${ref}`,
     "",
   ].join("\r\n");

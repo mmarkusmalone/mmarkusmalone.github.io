@@ -39,3 +39,10 @@ CREATE TABLE IF NOT EXISTS confirmations (
 
 CREATE INDEX IF NOT EXISTS confirmations_post ON confirmations (post_id);
 CREATE INDEX IF NOT EXISTS confirmations_ref  ON confirmations (ref);
+
+-- Phase 2: each incoming email's Message-ID, so an email sent to two of our
+-- addresses at once (delivered once per address) is only handled once.
+CREATE TABLE IF NOT EXISTS emails_seen (
+  message_id  TEXT PRIMARY KEY,
+  received_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
