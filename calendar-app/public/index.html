@@ -80,9 +80,9 @@
     }
     .cal-title .range-nav button:hover, .cal-title .range-nav button:focus-visible { color: var(--link-hover, var(--blue-dark)); }
     /* phones: the title ("What I've been up to, ← Wednesday, September 30 →", about 22 font-sizes wide)
-       always fits on one line inside the 28px margins; the nav and view line use the same size */
+       always fits on one line inside the 28px margins; the nav, view line, empty-day text and Log out use the same size */
     @media (max-width: 640px) {
-      .cal-title, .cal-sentence, .site-nav { font-size: min(calc((100vw - 72px) / 22.4), 1.25rem); }
+      .cal-title, .cal-sentence, .site-nav, .cal-shell .empty-day, .cal-shell .loading, .cal-shell .viewer { font-size: min(calc((100vw - 72px) / 22.4), 1.25rem); }
       .cal-title { white-space: nowrap; }
     }
     .cal-controls {
