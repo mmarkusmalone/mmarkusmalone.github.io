@@ -38,10 +38,17 @@
     }
 
     .cal-header-bar { width: min(1180px, calc(100vw - 48px)) !important; }
+    /* the page fills at least the whole screen so "Log out" always sits at the bottom */
+    body.home-page { display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; box-sizing: border-box; }
+    /* the nav is one short line here ("Go back home."), so less room above the title than on the main site */
+    body.home-page:has(> header.cal-header-bar[style]) { padding-top: 56px; }
     .cal-shell {
       width: min(1180px, calc(100vw - 48px));
       margin: 0 auto;
-      padding: 40px 0 120px;
+      padding: 40px 0 32px;
+      flex: 1 0 auto;
+      display: flex;
+      flex-direction: column;
     }
 
     /* ---------- Top: title + controls ---------- */
@@ -61,18 +68,21 @@
     }
     /* the date in the title is black, with ← → hugging it to step to the previous / next day, week or month */
     .cal-title .range-nav { white-space: nowrap; }
-    /* view switcher written as a sentence, links styled like the rest of the site; the current view is black */
+    /* view switcher written as a sentence ("You're seeing my week. See my day or month..."), links styled like the rest of the site */
     .cal-sentence { font-size: clamp(1.2rem, 2vw, 2rem); line-height: 1.5; margin: 0; font-weight: 300; }
     .cal-sentence button {
-      all: unset; cursor: pointer; color: var(--blue);
+      all: unset; cursor: pointer; color: var(--link, var(--blue));
       text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1.5px; transition: color .2s;
     }
-    .cal-sentence button:hover, .cal-sentence button:focus-visible { color: var(--blue-dark); }
-    .cal-sentence button[aria-pressed="true"] { color: var(--ink); }
+    .cal-sentence button:hover, .cal-sentence button:focus-visible { color: var(--link-hover, var(--blue-dark)); }
     .cal-title .range-nav button {
-      all: unset; cursor: pointer; color: var(--blue); padding: 0 0.15em; transition: color .2s;
+      all: unset; cursor: pointer; color: var(--link, var(--blue)); padding: 0 0.15em; transition: color .2s;
     }
-    .cal-title .range-nav button:hover, .cal-title .range-nav button:focus-visible { color: var(--blue-dark); }
+    .cal-title .range-nav button:hover, .cal-title .range-nav button:focus-visible { color: var(--link-hover, var(--blue-dark)); }
+    /* phones: same text size as the site nav above */
+    @media (max-width: 640px) {
+      .cal-title, .cal-sentence { font-size: clamp(1rem, 4.6vw, 1.7rem); }
+    }
     .cal-controls {
       display: flex;
       align-items: center;
@@ -98,7 +108,8 @@
     }
     .nav-arrows { display: flex; gap: 14px; align-items: center; }
     .nav-arrows button { text-decoration: none; font-size: 1.15rem; }
-    .viewer { display: flex; gap: 10px; color: var(--muted); font-size: 0.9rem; }
+    .viewer { display: flex; gap: 10px; color: var(--muted); font-size: 1.1rem; }
+    .viewer-foot { margin: auto 0 0; padding-top: 48px; }
 
     /* ---------- MONTH ---------- */
     .month-wrap { display: block; }
@@ -203,12 +214,12 @@
     .scatter video { position: absolute; object-fit: cover; display: block; }
     .sp-photo video, .tb-photo video { width: 100%; display: block; }
     .tb-photo video { height: 100%; object-fit: cover; }
-    .viewer a { color: var(--blue); }
+    .viewer a { color: var(--link, var(--blue)); }
     .loading { color: var(--muted); font-size: 1rem; padding: 24px 0; }
 
     /* ---------- Mobile ---------- */
     @media (max-width: 760px) {
-      .cal-shell, .cal-header-bar { width: calc(100vw - 32px) !important; }
+      .cal-shell, body > header.cal-header-bar[style] { width: calc(100vw - 32px) !important; }
       .day-cell { padding: 3px; }
       /* Only the first thing written, cut off with … */
         .collage { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
@@ -230,21 +241,20 @@
   <script src="https://mayamarkusmalone.com/theme.js"></script>
 
   <header class="cal-header-bar" style="position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: min(760px, calc(100vw - 48px)); z-index: 100; padding: 12px 0 20px; text-align: left;">
-    <p class="site-nav"><a href="https://mayamarkusmalone.com/">Go back home</a> or find out more about <a href="https://mayamarkusmalone.com/about/">me</a>, my <a href="https://mayamarkusmalone.com/projects/">projects</a>, <a href="https://mayamarkusmalone.com/writing/">writing</a>, or <a href="https://mayamarkusmalone.com/photography/">photography</a>.</p>
+    <p class="site-nav"><a href="https://mayamarkusmalone.com/">Go back home</a>.</p>
   </header>
 
   <main class="cal-shell">
     <div class="cal-top">
       <div>
         <h1 class="cal-title">What I've been up to, <span class="range-nav"><button id="prevBtn" aria-label="Previous">&larr;</button> <span id="rangeLabel"></span> <button id="nextBtn" aria-label="Next">&rarr;</button></span></h1>
-        <p class="cal-sentence">See it by <button data-view="day">day</button>, <button data-view="week">week</button>, or <button data-view="month">month</button>, or jump back to <button id="todayBtn">today</button>.</p>
-      </div>
-      <div class="cal-controls">
-        <div class="viewer"><span id="whoLabel"></span>&nbsp;·&nbsp;<a href="/logout">log out</a></div>
+        <p class="cal-sentence" id="viewSentence"></p>
       </div>
     </div>
 
     <section id="view"></section>
+
+    <p class="viewer viewer-foot"><a href="/logout">Log out</a></p>
   </main>
 
   <script>
@@ -264,7 +274,6 @@
     const fetched = new Set();   // "YYYY-MM" months already loaded
     let LEVEL = 0;
     const VIS = { 1: 'public', 2: 'close', 3: 'private' };
-    const WHO = { 1: 'Viewing as a friend', 2: 'Viewing as a close friend', 3: 'Viewing as you' };
 
     // The month grid around a date: Sunday before the 1st → Saturday after the last day.
     function monthGrid(d) {
@@ -292,7 +301,6 @@
       }
       for (const k in DATA) { DATA[k].photos.sort((a, b) => toMin(a.time) - toMin(b.time)); DATA[k].notes.sort((a, b) => toMin(a.time) - toMin(b.time)); }
       fetched.add(mk);
-      document.getElementById('whoLabel').textContent = WHO[LEVEL] || '';
     }
     // <img> for photos, silent looping <video> for clips
     function media(p, attrs = '', { autoplay = false } = {}) {
@@ -535,8 +543,21 @@
       document.getElementById('rangeLabel').textContent = range;
     }
     let renderToken = 0;
+    // "You're seeing my week. See my day or month, or go back to today."
+    // The "today" link only shows when today isn't already on screen.
+    function todayInView() {
+      const c = state.cursor;
+      if (state.view === 'month') return c.getFullYear() === TODAY.getFullYear() && c.getMonth() === TODAY.getMonth();
+      if (state.view === 'week') { const start = addDays(c, -c.getDay()); start.setHours(0, 0, 0, 0); return TODAY >= start && TODAY < addDays(start, 7); }
+      return key(c) === key(TODAY);
+    }
+    function renderSentence() {
+      const others = ['day', 'week', 'month'].filter(v => v !== state.view).map(v => `<button data-view="${v}">${v}</button>`);
+      const today = todayInView() ? '' : ', or go back to <button data-today>today</button>';
+      document.getElementById('viewSentence').innerHTML = `You’re seeing my ${state.view}. See my ${others.join(' or ')}${today}.`;
+    }
     async function render() {
-      document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === state.view));
+      renderSentence();
       const draw = () => ({ month: renderMonth, week: renderWeek, day: renderDay })[state.view]();
       const mk = `${state.cursor.getFullYear()}-${pad(state.cursor.getMonth() + 1)}`;
       if (fetched.has(mk)) return draw();
@@ -558,10 +579,14 @@
       else state.cursor = addDays(c, dir * (state.view === 'week' ? 7 : 1));
       render();
     }
-    document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
+    document.getElementById('viewSentence').addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.view) go(b.dataset.view);
+      else if ('today' in b.dataset) { state.cursor = new Date(TODAY); render(); }
+    });
     document.getElementById('prevBtn').onclick = () => step(-1);
     document.getElementById('nextBtn').onclick = () => step(1);
-    document.getElementById('todayBtn').onclick = () => { state.cursor = new Date(TODAY); render(); };
     document.addEventListener('keydown', e => {
       if (e.target.closest('textarea, input') || e.metaKey || e.ctrlKey) return;
       if (e.key === 'ArrowLeft') step(-1);
