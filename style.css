@@ -201,7 +201,7 @@ body.home-page {
     .home-copy p,
     .home-copy li,
     .site-nav {
-        font-size: clamp(1.05rem, 5vw, 1.7rem);
+        font-size: clamp(1rem, 4.6vw, 1.7rem);
     }
 
     /* Stack gif above text on narrow screens */
@@ -636,7 +636,7 @@ body.dark-theme .resume-header p {
 @media (max-width: 660px) {
     .about-intro h1,
     .about-intro p {
-        font-size: clamp(1.05rem, 5vw, 1.7rem);
+        font-size: clamp(1rem, 4.6vw, 1.7rem);
     }
 }
 
@@ -1285,7 +1285,7 @@ header.top-nav p {
         padding: 32px 20px 16px 20px;
     }
     header.top-nav p {
-        font-size: clamp(1.05rem, 5vw, 1.7rem);
+        font-size: clamp(1rem, 4.6vw, 1.7rem);
     }
 }
 
@@ -1328,7 +1328,7 @@ header.top-banner p {
 
 @media (max-width: 660px) {
     header.top-banner p {
-        font-size: clamp(1.05rem, 5vw, 1.7rem) !important;
+        font-size: clamp(1rem, 4.6vw, 1.7rem) !important;
     }
 }
 
@@ -1975,12 +1975,15 @@ body.dark-theme .home-footer a.spotify-link {
 
 /* Homepage links (index.html only, via .home-main) keep the same blue after they've been visited */
 body.light-theme .home-main .home-copy a:visited,
-body.dark-theme .home-main .home-copy a:visited {
+body.dark-theme .home-main .home-copy a:visited,
+body .site-nav a:visited {
     color: var(--link);
 }
 
 body.light-theme .home-main .home-copy a:visited:hover,
-body.dark-theme .home-main .home-copy a:visited:hover {
+body.dark-theme .home-main .home-copy a:visited:hover,
+body .site-nav a:visited:hover,
+body .site-nav a:visited:focus {
     color: var(--link-hover);
 }
 
@@ -1991,4 +1994,26 @@ body.dark-theme .home-main .home-copy a:visited:hover {
 
 .home-main .home-copy p:nth-child(2) {
     margin-bottom: 1rem;
+}
+
+/* Keep a link and its arrow icon together so the arrow never wraps onto its own line */
+a:has(.link-icon.is-inline) {
+    white-space: nowrap;
+}
+
+/* Phones: roomier side and top margins; the page nav lines up with the content below it.
+   The nav <header> is positioned with inline styles, hence !important. */
+@media (max-width: 640px) {
+    .home-shell {
+        width: calc(100vw - 56px);
+    }
+
+    body > header[style] {
+        width: calc(100vw - 56px) !important;
+        padding-top: 32px !important;
+    }
+
+    body.home-page:has(> header[style]) {
+        padding-top: 96px;
+    }
 }
