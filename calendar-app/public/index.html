@@ -79,9 +79,11 @@
       all: unset; cursor: pointer; color: var(--link, var(--blue)); padding: 0 0.15em; transition: color .2s;
     }
     .cal-title .range-nav button:hover, .cal-title .range-nav button:focus-visible { color: var(--link-hover, var(--blue-dark)); }
-    /* phones: same text size as the site nav above */
+    /* phones: the title ("What I've been up to, ← Wednesday, September 30 →", about 22 font-sizes wide)
+       always fits on one line inside the 28px margins; the nav and view line use the same size */
     @media (max-width: 640px) {
-      .cal-title, .cal-sentence { font-size: clamp(1rem, 4.6vw, 1.7rem); }
+      .cal-title, .cal-sentence, .site-nav { font-size: min(calc((100vw - 72px) / 22.4), 1.25rem); }
+      .cal-title { white-space: nowrap; }
     }
     .cal-controls {
       display: flex;
@@ -219,7 +221,7 @@
 
     /* ---------- Mobile ---------- */
     @media (max-width: 760px) {
-      .cal-shell, body > header.cal-header-bar[style] { width: calc(100vw - 32px) !important; }
+      .cal-shell, body > header.cal-header-bar[style] { width: calc(100vw - 56px) !important; }
       .day-cell { padding: 3px; }
       /* Only the first thing written, cut off with … */
         .collage { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
