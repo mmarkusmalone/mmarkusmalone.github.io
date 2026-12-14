@@ -200,12 +200,14 @@
     .sp-note .nt-short { display: none; }
     /* magazine-style end mark when a note is cut short */
     .sp-note .end { font-size: 1em; line-height: 0; margin-left: .25em; }
+    /* a note sent with a photo, shown under it */
+    .sp-photo .sp-note { margin-top: 4px; }
 
 
     /* ---------- DAY: tight collage, every photo and note is a block, no gaps ---------- */
     .tight { margin-top: 8px; }
     .tight-row:last-child { margin-bottom: 0 !important; }
-    .tight-row { display: flex; }
+    .tight-row { display: flex; align-items: flex-start; }
     .tight-row > * { flex: none; overflow: hidden; }
     .tight-row > :last-child { flex: 1 1 auto; }   /* soaks up rounding so each row ends flush */
     .tb-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -217,6 +219,10 @@
     }
     .tb-note .ti { font-weight: 500; }
     .tb-note .tx { margin: 0; }
+    /* a note sent with a photo: a caption under it, the row grows to make room */
+    .tb-cap { margin: 8px 0 0; font-size: 0.92rem; line-height: 1.45; overflow-wrap: break-word; }
+    .tb-cap .ti { font-weight: 500; }
+    .tb-cap + .tb-cap { margin-top: 4px; }
     .empty-day { color: var(--muted); font-size: 1.1rem; padding: 40px 0; }
 
     .scatter video { position: absolute; object-fit: cover; display: block; }
@@ -277,7 +283,7 @@
     const TODAY = new Date(); TODAY.setHours(0, 0, 0, 0);
 
     // ---------------- Data from the server ----------------
-    // DATA[YYYY-MM-DD] = { photos: [{ src, time, cap, video }], notes: [{ time, title, text, vis, unfinished }] }
+    // DATA[YYYY-MM-DD] = { photos: [{ src, time, cap, video, notes: [{ title, text }] }], notes: [{ time, title, text, vis, unfinished }] }
     // The server only ever returns what this login's level may see.
     const DATA = {};
     const fetched = new Set();   // "YYYY-MM" months already loaded
@@ -306,7 +312,7 @@
         if (day.ids.has(p.id)) continue;   // neighbouring months overlap at the edges
         day.ids.add(p.id);
         if (p.kind === 'note') day.notes.push({ time: p.time, title: p.title, text: p.text, vis: VIS[p.audience], unfinished: p.unfinished });
-        else day.photos.push({ src: p.src, time: p.time, cap: p.caption || '', video: p.kind === 'video', w: p.width, h: p.height });
+        else day.photos.push({ src: p.src, time: p.time, cap: p.caption || '', video: p.kind === 'video', w: p.width, h: p.height, notes: p.notes || [] });
       }
       for (const k in DATA) { DATA[k].photos.sort((a, b) => toMin(a.time) - toMin(b.time)); DATA[k].notes.sort((a, b) => toMin(a.time) - toMin(b.time)); }
       fetched.add(mk);
@@ -424,10 +430,13 @@
         html += `<div class="sp-hour ${first}">${hr === 0 ? '12am' : fmtTime(`${hr}:00`)}</div>`;
         days.forEach((d, di) => {
           const items = cells[di][h].map(it => {
-            if (it.kind === 'photo') return `<figure class="sp-photo ${it.w && it.h < it.w ? '' : (it.w ? 'portrait' : '')}">${media(it, it.video ? '' : `onload="this.parentElement.classList.toggle('portrait', this.naturalHeight > this.naturalWidth)"`)}</figure>`;
             // full version for wide screens, a much shorter one swapped in on phones (CSS picks)
-            const note = c => `${it.title ? `<span class="ti">${esc(it.title)}</span> ` : ''}${esc(c.text)}${c.cut ? '<span class="end" aria-label="continues">■</span>' : ''}`;
-            return `<p class="sp-note"><span class="nt-full">${note(clipNote(it))}</span><span class="nt-short">${note(clipNote(it, NOTE_LIMIT_PHONE))}</span></p>`;
+            const noteText = (n, tag) => {
+              const line = c => `${n.title ? `<span class="ti">${esc(n.title)}</span> ` : ''}${esc(c.text)}${c.cut ? '<span class="end" aria-label="continues">■</span>' : ''}`;
+              return `<${tag} class="sp-note"><span class="nt-full">${line(clipNote(n))}</span><span class="nt-short">${line(clipNote(n, NOTE_LIMIT_PHONE))}</span></${tag}>`;
+            };
+            if (it.kind === 'photo') return `<figure class="sp-photo ${it.w && it.h < it.w ? '' : (it.w ? 'portrait' : '')}">${media(it, it.video ? '' : `onload="this.parentElement.classList.toggle('portrait', this.naturalHeight > this.naturalWidth)"`)}${it.notes.length ? noteText(it.notes[0], 'figcaption') : ''}</figure>`;
+            return noteText(it, 'p');
           }).join('');
           html += `<div class="sp-cell ${first} ${sameDay(d, TODAY) ? 'today' : ''}" data-date="${key(d)}">${items}</div>`;
         });
@@ -504,10 +513,14 @@
         }
         box.innerHTML = rows.map(r => {
           const h = (W - G * (r.length - 1)) / r.reduce((a, it) => a + it.ar, 0);
-          return `<div class="tight-row" style="height:${h}px;gap:${G}px;margin-bottom:${G}px">${r.map(it => {
+          // blocks are h tall; a photo's caption hangs below it and the row grows to fit
+          return `<div class="tight-row" data-h="${h}" style="gap:${G}px;margin-bottom:${G}px">${r.map(it => {
             const w = `width:${it.ar * h}px`;
-            if (it.kind === 'photo') return `<div class="tb-photo" style="${w}">${media(it, '', { autoplay: true })}</div>`;
-            return `<div class="tb-note" data-i="${items.indexOf(it)}" style="${w}">${noteHTML(it)}</div>`;
+            if (it.kind === 'photo') {
+              const caps = it.notes.map(n => `<p class="tb-cap">${n.title ? `<span class="ti">${esc(n.title)}</span> ` : ''}${esc(n.text)}</p>`).join('');
+              return `<div class="tb-photo" style="${w}"><div style="height:${h}px">${media(it, '', { autoplay: true })}</div>${caps}</div>`;
+            }
+            return `<div class="tb-note" data-i="${items.indexOf(it)}" style="${w};height:${h}px">${noteHTML(it)}</div>`;
           }).join('')}</div>`;
         }).join('');
       };
@@ -517,7 +530,7 @@
         pack();
         let changed = false;
         box.querySelectorAll('.tight-row').forEach(rowEl => {
-          const h = rowEl.clientHeight, alone = rowEl.children.length === 1;
+          const h = +rowEl.dataset.h, alone = rowEl.children.length === 1;
           [...rowEl.querySelectorAll('.tb-note')].forEach(el => {
             if (el.scrollHeight <= el.clientHeight + 1) return;
             const it = items[+el.dataset.i];

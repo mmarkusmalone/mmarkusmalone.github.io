@@ -15,7 +15,7 @@ import {
 } from "./logic.js";
 import {
   SESSION_COOKIE, levelForPassword, signSession, verifySession, readCookie,
-  sessionCookie, clearCookie, postForClient, parseRange,
+  sessionCookie, clearCookie, postsForClient, parseRange,
 } from "./session.js";
 import {
   cleanEmailBody, htmlToText, dayForEmail, findRef, messageIds, parseReplyCommand, addDaysToDay,
@@ -464,11 +464,11 @@ async function handlePosts(url, env, level) {
   const range = parseRange(url.searchParams.get("from"), url.searchParams.get("to"));
   if (!range) return json({ error: "Use ?from=YYYY-MM-DD&to=YYYY-MM-DD (70 days max)" }, 400);
   const { results } = await env.DB
-    .prepare(`SELECT id, day, taken_at, kind, title, body, audience, unfinished, poster_key, width, height
+    .prepare(`SELECT id, day, taken_at, kind, title, body, audience, unfinished, poster_key, width, height, batch_id
               FROM posts WHERE day BETWEEN ? AND ? AND audience <= ? AND deleted_at IS NULL
               ORDER BY day, taken_at`)
     .bind(range.from, range.to, level).all();
-  return json({ level, posts: results.map(postForClient) }, 200, { "cache-control": "private, no-store" });
+  return json({ level, posts: postsForClient(results) }, 200, { "cache-control": "private, no-store" });
 }
 
 // Streams a photo/video from R2 only if the viewer's level can see that post.

@@ -77,3 +77,53 @@ test("safeEqual", async () => {
   assert.equal(await safeEqual("a", "a"), true);
   assert.equal(await safeEqual("a", "b"), false);
 });
+
+// ---- notes sent with photos become a caption under one of those photos ----
+import { postsForClient } from "../src/session.js";
+
+const row = (id, kind, extra = {}) => ({
+  id, day: "2026-12-05", taken_at: "2026-12-05T14:00:00-05:00", kind, audience: 1,
+  title: null, body: null, unfinished: 0, poster_key: null, width: null, height: null, batch_id: null, ...extra,
+});
+
+test("a note sent with one photo shows as that photo's caption, not on its own", () => {
+  const out = postsForClient([
+    row("p1", "photo", { batch_id: "b1" }),
+    row("n1", "note", { batch_id: "b1", title: "Ramen night", body: "Best broth of the trip." }),
+  ]);
+  assert.deepEqual(out.map((p) => p.id), ["p1"]);
+  assert.deepEqual(out[0].notes, [{ title: "Ramen night", text: "Best broth of the trip." }]);
+});
+
+test("with several photos the note goes under exactly one of them, the same one every time", () => {
+  const rows = ["p1", "p2", "p3", "p4"].map((id) => row(id, "photo", { batch_id: "b1" }))
+    .concat(row("n1", "note", { batch_id: "b1", body: "hi" }));
+  const pick = (r) => postsForClient(r).filter((p) => p.notes).map((p) => p.id);
+  assert.equal(pick(rows).length, 1);
+  assert.deepEqual(pick(rows), pick([...rows].reverse()));
+  // different notes spread across the photos rather than always landing on the first
+  const picks = new Set();
+  for (let i = 0; i < 40; i++) picks.add(pick(rows.slice(0, 4).concat(row(`note-${i}`, "note", { batch_id: "b1", body: "x" })))[0]);
+  assert.ok(picks.size > 1);
+});
+
+test("notes without photos in their batch, or on another day, stay ordinary notes", () => {
+  const out = postsForClient([
+    row("n0", "note", { body: "no batch" }),
+    row("n1", "note", { batch_id: "b1", body: "text only batch" }),
+    row("p2", "photo", { batch_id: "b2", day: "2026-12-04" }),
+    row("n2", "note", { batch_id: "b2", body: "photo is on another day" }),
+  ]);
+  assert.deepEqual(out.filter((p) => p.kind === "note").map((p) => p.id), ["n0", "n1", "n2"]);
+  assert.equal(out.find((p) => p.id === "p2").notes, undefined);
+});
+
+test("videos can carry the caption too, and the photo's own caption is kept", () => {
+  const out = postsForClient([
+    row("v1", "video", { batch_id: "b1", body: "upload caption" }),
+    row("n1", "note", { batch_id: "b1", body: "note" }),
+  ]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].caption, "upload caption");
+  assert.deepEqual(out[0].notes, [{ title: "", text: "note" }]);
+});

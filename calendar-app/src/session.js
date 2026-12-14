@@ -109,6 +109,45 @@ export function postForClient(row) {
   return out;
 }
 
+// Like postForClient for a whole list, plus: a note sent in the same batch as
+// photos/videos is shown as a caption under one of them (`notes` on that photo)
+// instead of on its own. With several photos, one is picked at random, seeded by
+// the note's id so it stays put between page loads. Only photos on the note's own
+// day count (batch-done moves the note there), so both always come back in the
+// same ?from=&to= range and the note is never shown twice.
+export function postsForClient(rows) {
+  const media = new Map(); // "batch|day" → photo/video rows, in id order so the pick doesn't depend on row order
+  for (const r of rows) {
+    if (r.kind === "note" || !r.batch_id) continue;
+    const k = `${r.batch_id}|${r.day}`;
+    if (!media.has(k)) media.set(k, []);
+    media.get(k).push(r);
+  }
+  for (const list of media.values()) list.sort((a, b) => (a.id < b.id ? -1 : 1));
+  const notesFor = new Map(); // photo id → [{ title, text }]
+  const captioned = new Set();
+  for (const r of rows) {
+    const list = r.kind === "note" && r.batch_id && media.get(`${r.batch_id}|${r.day}`);
+    if (!list) continue;
+    const photo = list[hash(r.id) % list.length];
+    if (!notesFor.has(photo.id)) notesFor.set(photo.id, []);
+    notesFor.get(photo.id).push({ title: r.title || "", text: r.body || "" });
+    captioned.add(r.id);
+  }
+  return rows.filter((r) => !captioned.has(r.id)).map((r) => {
+    const out = postForClient(r);
+    if (notesFor.has(r.id)) out.notes = notesFor.get(r.id);
+    return out;
+  });
+}
+
+// FNV-1a: a small, stable string hash
+function hash(s) {
+  let h = 2166136261;
+  for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return h >>> 0;
+}
+
 // Validate a ?from=&to= range (YYYY-MM-DD), at most `maxDays` long.
 export function parseRange(from, to, maxDays = 70) {
   const re = /^\d{4}-\d{2}-\d{2}$/;
