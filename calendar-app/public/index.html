@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <link rel="stylesheet" href="https://mayamarkusmalone.com/style.css?v=33" />
+  <link rel="stylesheet" href="https://mayamarkusmalone.com/style.css?v=34" />
   <meta name="robots" content="noindex" />
   <link rel="stylesheet" href="https://use.typekit.net/lle1kea.css" />
   <title>Up to — Maya Markus-Malone</title>
@@ -84,6 +84,12 @@
     @media (max-width: 640px) {
       .cal-title, .cal-sentence, .site-nav, .cal-shell .empty-day, .cal-shell .loading, .cal-shell .viewer { font-size: min(calc((100vw - 72px) / 22.4), 1.25rem); }
       .cal-title { white-space: nowrap; }
+      /* less empty room above the title and view, so the latest posts show without scrolling */
+      body > header.cal-header-bar[style] { padding-top: 32px !important; }   /* same spot as the nav on the main site */
+      body.home-page:has(> header.cal-header-bar[style]) { padding-top: 56px; }
+      .cal-shell { padding-top: 24px; }
+      .cal-top { margin-bottom: 18px; }
+      .viewer-foot { padding-top: 32px; }
     }
     .cal-controls {
       display: flex;
@@ -230,8 +236,9 @@
       .sp-dayhead .d-long { display: none; }
       .sp-dayhead .d-short { display: block; font-size: 0.66rem; }
       .sp-dayhead .n { font-size: 1rem; }
-      .sp-hour { font-size: 0.56rem; padding-right: 3px; }
-      .sp-cell { padding: 3px; gap: 3px; }
+      /* shorter empty hours so the whole day, evening included, fits on one screen */
+      .sp-hour { font-size: 0.56rem; padding: 1px 3px 0 0; line-height: 1.2; }
+      .sp-cell { padding: 2px 3px; gap: 3px; min-height: 15px; }
       .sp-note { font-size: 0.6rem; line-height: 1.3; overflow-wrap: break-word; hyphens: auto; }
       .sp-note .nt-full { display: none; }
       .sp-note .nt-short { display: inline; }

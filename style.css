@@ -1791,6 +1791,8 @@ body.dark-theme .story-body blockquote {
     display: flex;
     flex-direction: column;
     min-height: calc(100vh - 76px);
+    /* phones: the visible height with the browser toolbar showing, so the footer isn't hidden under it */
+    min-height: calc(100svh - 76px);
 }
 
 .home-footer {
@@ -2015,5 +2017,20 @@ a:has(.link-icon.is-inline) {
 
     body.home-page:has(> header[style]) {
         padding-top: 96px;
+    }
+
+    /* home page has no nav above it: start the intro near the top, with the footer still at the bottom */
+    body.home-page:not(:has(> header[style])) {
+        padding-top: 40px;
+    }
+
+    .home-main {
+        min-height: calc(100vh - 40px);
+        min-height: calc(100svh - 40px);
+    }
+
+    /* resume lines up with the nav and the other pages */
+    .paper {
+        width: calc(100vw - 56px);
     }
 }
