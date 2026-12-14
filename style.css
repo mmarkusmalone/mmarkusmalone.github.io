@@ -390,7 +390,7 @@ body.projects-page {
 }
 
 .nav-button {
-    background-image: url("images/projectarrow.jpg");
+    background-image: url("images/web/projectarrow.jpg");
     background-size: contain;
     border: none;     /* No border */
     padding: 0;
@@ -404,15 +404,15 @@ body.projects-page {
 
 /* Page-specific arrow icons */
 body.resume-page .nav-button {
-    background-image: url("images/resumearrow.jpg");
+    background-image: url("images/web/resumearrow.jpg");
 }
 
 body.writing-page .nav-button {
-    background-image: url("images/writingarrow.jpg");
+    background-image: url("images/web/writingarrow.jpg");
 }
 
 body.about-page .nav-button {
-    background-image: url("images/aboutarrow.jpg");
+    background-image: url("images/web/aboutarrow.jpg");
 }
 
 .arrow-icon {

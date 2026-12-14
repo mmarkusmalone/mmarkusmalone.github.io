@@ -96,7 +96,7 @@ Upload a photo taken at 2:30am. It lands on the previous day:
 
 ```bash
 curl -H "Authorization: Bearer dev-token-change-me" \
-  -F photo=@../images/writing/asia/japan/DSCF0478.jpg \
+  -F photo=@../images/web/writing/asia/japan/DSCF0478.jpg \
   -F taken_at=2026-12-06T02:30:00-05:00 -F audience=close -F batch=test1 \
   http://localhost:8787/api/upload
 # → {"id":"…","day":"2026-12-05","hour":2,"kind":"photo","audience":"close friends"}
