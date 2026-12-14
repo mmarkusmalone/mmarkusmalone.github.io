@@ -31,9 +31,8 @@ simpler shape that avoids them:
 Headers can disappear when you edit a step, so check them after changes. If a
 request returns 401, the header is the first thing to look at.
 
-**Legacy: key in the URL.** `?key=<Token>` still works on all three endpoints, but
-avoid it for new setups: URLs end up in logs and history, so the key is easier to
-leak. If an `Authorization` header is sent, the URL key is ignored.
+**The key must be in the header.** A `?key=<Token>` in the URL is ignored and the
+request gets a 401: URLs end up in logs and history, so a key there is easy to leak.
 
 The multipart version described below still works too.
 

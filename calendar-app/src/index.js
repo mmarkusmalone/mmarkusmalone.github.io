@@ -618,11 +618,9 @@ async function insertPost(env, row) {
 // Returns a 401 Response if the bearer token is wrong, otherwise null.
 async function authFail(request, env) {
   const header = request.headers.get("authorization") || "";
-  // Preferred: "Authorization: Bearer <key>". If that header is present it is the only
-  // thing checked. ?key=<key> in the URL is a legacy fallback for older Shortcuts; URLs
-  // end up in logs and history, so new setups should use the header.
-  const queryKey = new URL(request.url).searchParams.get("key");
-  const m = /^Bearer\s+(.+)$/i.exec(header) || (queryKey ? [null, queryKey] : null);
+  // Only "Authorization: Bearer <key>" is accepted. A ?key= in the URL is ignored on
+  // purpose: URLs end up in logs and history, so a key there is easy to leak.
+  const m = /^Bearer\s+(.+)$/i.exec(header);
   if (!env.SHORTCUT_TOKEN || !m || !(await safeEqual(m[1].trim(), env.SHORTCUT_TOKEN))) {
     return json({ error: "Unauthorized" }, 401, { "www-authenticate": "Bearer" });
   }
