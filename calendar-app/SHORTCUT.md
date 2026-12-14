@@ -11,23 +11,31 @@ You need:
 
 ## Simple setup (recommended)
 
-On iPhone, Form fields hide whether they're Text or File, and headers are easy to
-lose while editing. The server also accepts a simpler shape that avoids both:
+On iPhone, Form fields hide whether they're Text or File. The server accepts a
+simpler shape that avoids them:
 
-- **Key in the URL:** add `?key=<Token>` (or `&key=` if there's already a `?`)
-  instead of an `Authorization` header. Works on all three endpoints.
+- **Key in a header:** in every **Get Contents of URL** step, open **Headers** and add
+  `Authorization` = `Bearer ` followed by the `Token` variable. Headers are separate
+  from the request body, so this works with every body type below.
 - **Photo/video as the whole body:** in the upload step set **Request Body: File**
   and pick the file (Resized Image, or Encoded Media for videos). Everything else
   goes in the URL:
 
-  `Base`/api/upload?key=`Token`&audience=`Menu Result`&taken_at=`taken_iso`&batch=`Formatted Date`
+  `Base`/api/upload?audience=`Menu Result`&taken_at=`taken_iso`&batch=`Formatted Date`
 
   For videos add `&kind=video&duration=`*Duration*. (No poster frame in this mode.)
-- **Note:** `Base`/api/note?key=`Token`, Request Body JSON with `text` (or `note`),
+- **Note:** `Base`/api/note, Request Body JSON with `text` (or `note`),
   `audience`, `written_at`, `batch`.
-- **Batch done:** `Base`/api/batch-done?key=`Token`, JSON `batch`.
+- **Batch done:** `Base`/api/batch-done, JSON `batch`.
 
-The multipart/header version described below still works too.
+Headers can disappear when you edit a step, so check them after changes. If a
+request returns 401, the header is the first thing to look at.
+
+**Legacy: key in the URL.** `?key=<Token>` still works on all three endpoints, but
+avoid it for new setups: URLs end up in logs and history, so the key is easier to
+leak. If an `Authorization` header is sent, the URL key is ignored.
+
+The multipart version described below still works too.
 
 Shortcuts' action names change a little between iOS versions. The names below
 match iOS 18 and later. Search the action list for the name in **bold**.

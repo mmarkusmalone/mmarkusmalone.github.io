@@ -71,7 +71,8 @@ export default {
       }
     } catch (err) {
       console.error(err);
-      return json({ error: "Server error", detail: String(err?.message || err) }, 500);
+      // Details go to the Worker log only; visitors just see a generic error.
+      return json({ error: "Server error" }, 500);
     }
   },
 
@@ -617,8 +618,9 @@ async function insertPost(env, row) {
 // Returns a 401 Response if the bearer token is wrong, otherwise null.
 async function authFail(request, env) {
   const header = request.headers.get("authorization") || "";
-  // The key can come as "Authorization: Bearer <key>" or as ?key=<key> in the URL
-  // (simpler to set up in the Shortcut: no Headers section needed).
+  // Preferred: "Authorization: Bearer <key>". If that header is present it is the only
+  // thing checked. ?key=<key> in the URL is a legacy fallback for older Shortcuts; URLs
+  // end up in logs and history, so new setups should use the header.
   const queryKey = new URL(request.url).searchParams.get("key");
   const m = /^Bearer\s+(.+)$/i.exec(header) || (queryKey ? [null, queryKey] : null);
   if (!env.SHORTCUT_TOKEN || !m || !(await safeEqual(m[1].trim(), env.SHORTCUT_TOKEN))) {
