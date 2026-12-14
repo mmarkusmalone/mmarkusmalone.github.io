@@ -3,3 +3,6 @@
 
 # Local Claude config
 .claude/
+
+# Cloudflare Wrangler local build/cache
+.wrangler/
