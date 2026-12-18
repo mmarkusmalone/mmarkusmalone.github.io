@@ -317,9 +317,11 @@
       for (const k in DATA) { DATA[k].photos.sort((a, b) => toMin(a.time) - toMin(b.time)); DATA[k].notes.sort((a, b) => toMin(a.time) - toMin(b.time)); }
       fetched.add(mk);
     }
-    // <img> for photos, silent looping <video> for clips
-    function media(p, attrs = '', { autoplay = false } = {}) {
-      if (p.video) return `<video src="${p.src}" muted playsinline loop preload="metadata" ${autoplay ? 'autoplay' : ''} ${attrs}></video>`;
+    // <img> for photos, silent looping <video> for clips. Every view autoplays its clips:
+    // without autoplay (and with no controls) a clip just sits on its first frame like a still.
+    // Browsers allow muted + playsinline autoplay and pause clips that are scrolled off screen.
+    function media(p, attrs = '') {
+      if (p.video) return `<video src="${p.src}" muted playsinline loop autoplay ${attrs}></video>`;
       return `<img src="${p.src}" alt="${esc(p.cap || '')}" loading="lazy" ${attrs}>`;
     }
 
@@ -518,7 +520,7 @@
             const w = `width:${it.ar * h}px`;
             if (it.kind === 'photo') {
               const caps = it.notes.map(n => `<p class="tb-cap">${n.title ? `<span class="ti">${esc(n.title)}</span> ` : ''}${esc(n.text)}</p>`).join('');
-              return `<div class="tb-photo" style="${w}"><div style="height:${h}px">${media(it, '', { autoplay: true })}</div>${caps}</div>`;
+              return `<div class="tb-photo" style="${w}"><div style="height:${h}px">${media(it)}</div>${caps}</div>`;
             }
             return `<div class="tb-note" data-i="${items.indexOf(it)}" style="${w};height:${h}px">${noteHTML(it)}</div>`;
           }).join('')}</div>`;
