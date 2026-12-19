@@ -189,6 +189,30 @@ export function extFor(filename, mime, kind) {
   return byMime[(mime || "").toLowerCase()] || (kind === "video" ? "mp4" : "jpg");
 }
 
+/**
+ * What a file really is, from its first bytes: { kind: "photo"|"video", mime } or null.
+ * The Shortcut can label a clip as an image or as octet-stream, so the bytes decide.
+ */
+export function sniffMedia(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (b.length < 12) return null;
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { kind: "photo", mime: "image/jpeg" };
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { kind: "photo", mime: "image/png" };
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return { kind: "photo", mime: "image/gif" };
+  const ascii = (i, n) => String.fromCharCode(...b.subarray(i, i + n));
+  if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP") return { kind: "photo", mime: "image/webp" };
+  // ISO base media (MP4, MOV, HEIC): a box of type "ftyp" whose brand says which
+  if (ascii(4, 4) === "ftyp") {
+    const brand = ascii(8, 4);
+    if (/^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(brand)) return { kind: "photo", mime: "image/heic" };
+    if (brand === "qt  ") return { kind: "video", mime: "video/quicktime" };
+    return { kind: "video", mime: "video/mp4" }; // isom, mp41, mp42, M4V , avc1, …
+  }
+  // older QuickTime files start with a moov/mdat/wide/free box instead of ftyp
+  if (/^(moov|mdat|wide|free|skip)$/.test(ascii(4, 4))) return { kind: "video", mime: "video/quicktime" };
+  return null;
+}
+
 /** R2 key for a post's media: media/YYYY/MM/DD/<id>.<ext> (diary day). */
 export function mediaKey(day, id, ext, suffix = "") {
   const [y, mo, d] = day.split("-");

@@ -28,6 +28,29 @@ simpler shape that avoids them:
   `audience`, `written_at`, `batch`.
 - **Batch done:** `Base`/api/batch-done, JSON `batch`.
 
+### If videos show up as still photos
+
+That means the Shortcut turned the clip into a JPEG before sending it. A
+**Convert Image** or **Resize Image** step given a video hands back one still
+frame, and the server only ever sees a photo. (This is what happened to the
+Dec 13 clips: they arrived as 16:9 JPEGs.)
+
+The video must never pass through an image action:
+
+1. Make the video check its own **If**, before any image step. The most
+   reliable check is **Get Details of Media** → *Duration* of `Repeat Item`, then
+   **If** *Duration* *has any value*. Photos have no duration.
+2. In that branch, upload **Encode Media** (Size 1920×1080) of `Repeat Item`
+   as the body. Never use Convert Image or Resize Image here. Add
+   `&kind=video&duration=`*Duration* to the URL.
+3. Put **Convert Image** and **Resize Image** only in the *Otherwise* (photo) branch.
+
+The server now reads the file's own bytes to tell a clip from a photo, so the
+`kind` and the Content-Type no longer have to be right. But it can't bring
+back a clip that was already turned into a still on the phone. Keep clips at
+1080p: Cloudflare rejects uploads over 100 MB, and a 30-second 4K clip can
+be bigger than that.
+
 Headers can disappear when you edit a step, so check them after changes. If a
 request returns 401, the header is the first thing to look at.
 

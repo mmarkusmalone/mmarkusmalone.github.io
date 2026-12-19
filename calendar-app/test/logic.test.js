@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   dayFor, parseAudience, mostPrivate, audienceFromAddresses, splitNote,
-  parseFlag, batchSummary, dayLabel, extFor, mediaKey,
+  parseFlag, batchSummary, dayLabel, extFor, mediaKey, sniffMedia,
   isAllowedSender, bareAddress, parseAllowedSenders, authPassesFor,
 } from "../src/logic.js";
 
@@ -224,4 +224,36 @@ test("notesFollowMedia: a note sent with photos takes the latest photo's date", 
   ]);
   assert.deepEqual(notesFollowMedia(posts.filter((p) => p.kind === "note")), []);
   assert.deepEqual(notesFollowMedia(posts.slice(0, 2)), []);
+});
+
+// ---------------------------------------------------------------- sniffMedia
+
+const bytes = (...parts) => {
+  const out = [];
+  for (const p of parts) typeof p === "string" ? out.push(...[...p].map((c) => c.charCodeAt(0))) : out.push(...p);
+  while (out.length < 16) out.push(0);
+  return new Uint8Array(out);
+};
+
+test("sniffMedia: JPEG is a photo", () => {
+  assert.deepEqual(sniffMedia(bytes([0xff, 0xd8, 0xff, 0xe0])), { kind: "photo", mime: "image/jpeg" });
+});
+
+test("sniffMedia: iPhone .mov is a video", () => {
+  assert.deepEqual(sniffMedia(bytes([0, 0, 0, 0x14], "ftypqt  ")), { kind: "video", mime: "video/quicktime" });
+});
+
+test("sniffMedia: MP4 brands are video", () => {
+  for (const brand of ["isom", "mp42", "M4V "]) {
+    assert.equal(sniffMedia(bytes([0, 0, 0, 0x20], "ftyp" + brand)).kind, "video", brand);
+  }
+});
+
+test("sniffMedia: HEIC is a photo, not a video", () => {
+  assert.deepEqual(sniffMedia(bytes([0, 0, 0, 0x18], "ftypheic")), { kind: "photo", mime: "image/heic" });
+});
+
+test("sniffMedia: unknown or tiny files give null", () => {
+  assert.equal(sniffMedia(new Uint8Array([1, 2, 3])), null);
+  assert.equal(sniffMedia(bytes("hello world!")), null);
 });

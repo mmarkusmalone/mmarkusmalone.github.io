@@ -10,7 +10,7 @@ import { EmailMessage } from "cloudflare:email";
 import PostalMime from "postal-mime";
 import {
   dayFor, parseAudience, parseFlag, splitNote, batchSummary, notesFollowMedia,
-  extFor, mediaKey, AUDIENCE_LABEL, dayLabel,
+  extFor, mediaKey, sniffMedia, AUDIENCE_LABEL, dayLabel,
   parseAllowedSenders, isAllowedSender, authPassesFor, audienceFromAddresses,
 } from "./logic.js";
 import {
@@ -106,8 +106,12 @@ async function handleUpload(request, env) {
   if (!photo && !video) return json({ error: "Send a file in a 'photo' or 'video' field" }, 400);
   if (photo && video) return json({ error: "Send either 'photo' or 'video', not both" }, 400);
 
-  const kind = video ? "video" : "photo";
   const file = video || photo;
+  const buf = await file.arrayBuffer();
+  // trust the bytes over the field name: a clip sent in the 'photo' field is still a clip
+  const sniffed = sniffMedia(buf);
+  const kind = sniffed?.kind || (video ? "video" : "photo");
+  const contentType = sniffed?.mime || file.type || (kind === "video" ? "video/mp4" : "image/jpeg");
   const duration = numberOrNull(form.get("duration"));
 
   if (kind === "video" && duration !== null && duration > MAX_VIDEO_SECONDS + DURATION_GRACE) {
@@ -118,11 +122,11 @@ async function handleUpload(request, env) {
 
   const when = dayFor(str(form.get("taken_at")), { fallbackTz: env.TZ_DEFAULT });
   const id = crypto.randomUUID();
-  const ext = extFor(file.name, file.type, kind);
+  const ext = extFor(sniffed ? "" : file.name, contentType, kind);
   const key = mediaKey(when.day, id, ext);
 
-  await env.MEDIA.put(key, await file.arrayBuffer(), {
-    httpMetadata: { contentType: file.type || (kind === "video" ? "video/mp4" : "image/jpeg") },
+  await env.MEDIA.put(key, buf, {
+    httpMetadata: { contentType },
     customMetadata: { postId: id },
   });
 
@@ -171,14 +175,17 @@ async function handleRawUpload(request, env, ctype) {
   const q = new URL(request.url).searchParams;
   const buf = await request.arrayBuffer();
   if (!buf.byteLength) return json({ error: "The upload was empty: set Request Body to File and pick the photo or video" }, 400);
-  const kind = ctype.startsWith("video/") || q.get("kind") === "video" ? "video" : "photo";
+  // the bytes decide; the header and ?kind= are only a fallback for formats we don't recognise
+  const sniffed = sniffMedia(buf);
+  const kind = sniffed?.kind || (ctype.startsWith("video/") || q.get("kind") === "video" ? "video" : "photo");
   const duration = numberOrNull(q.get("duration"));
   if (kind === "video" && duration !== null && duration > MAX_VIDEO_SECONDS + DURATION_GRACE) {
     return json({ error: `Video is ${Math.round(duration)} seconds long; the limit is ${MAX_VIDEO_SECONDS} seconds. Trim it and try again.` }, 400);
   }
   const when = dayFor(q.get("taken_at"), { fallbackTz: env.TZ_DEFAULT });
   const id = crypto.randomUUID();
-  const contentType = ctype.startsWith("application/octet-stream") ? (kind === "video" ? "video/mp4" : "image/jpeg") : ctype.split(";")[0];
+  const contentType = sniffed?.mime
+    || (ctype.startsWith("application/octet-stream") ? (kind === "video" ? "video/mp4" : "image/jpeg") : ctype.split(";")[0]);
   const key = mediaKey(when.day, id, extFor("", contentType, kind));
   await env.MEDIA.put(key, buf, { httpMetadata: { contentType }, customMetadata: { postId: id } });
   const row = {
