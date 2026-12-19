@@ -541,7 +541,10 @@
               const caps = it.notes.map(n => `<p class="tb-cap">${n.title ? `<span class="ti">${esc(n.title)}</span> ` : ''}${esc(n.text)}</p>`).join('');
               return `<div class="tb-photo" style="${w}"><div style="height:${h}px">${media(it)}</div>${caps}</div>`;
             }
-            return `<div class="tb-note" data-i="${items.indexOf(it)}" style="${w};height:${h}px">${noteHTML(it)}</div>`;
+            // beside a photo a note fills the row's height; in a row of only notes there's
+            // nothing to line up with, so the row is just as tall as its longest text
+            const textOnly = r.every(x => x.kind === 'note');
+            return `<div class="tb-note" data-i="${items.indexOf(it)}" style="${w}${textOnly ? '' : `;height:${h}px`}">${noteHTML(it)}</div>`;
           }).join('')}</div>`;
         }).join('');
       };
