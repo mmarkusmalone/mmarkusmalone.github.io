@@ -479,7 +479,12 @@
     function layoutTight(items) {
       const box = document.getElementById('tight');
       if (!box) return;
-      const W = box.clientWidth, H = Math.max(140, Math.min(280, W / 4.2));
+      // target row height. On wide screens about a quarter of the width; as the screen narrows,
+      // rows take a growing share of it (24% at 760px up to ~60% at 320px), so phones get
+      // one or two big photos per row instead of four small ones.
+      const W = box.clientWidth;
+      const H = W >= 760 ? Math.max(140, Math.min(280, W / 4.2))
+                         : W * (0.24 + Math.min(1, (760 - W) / 440) * 0.36);
       const G = W > 600 ? 22 : 12; // space between blocks and between rows
       tightW = W;
       // measure notes off-screen: the narrowest width at which a note's text fits in a block of height h
@@ -506,7 +511,21 @@
         items.forEach(it => {
           // a note too long to share a row gets the full width to itself
           if (it.solo) { if (row.length) rows.push(row); rows.push([it]); row = []; sum = 0; return; }
-          row.push(it); sum += it.ar; if (sum * H + G * (row.length - 1) >= W) { rows.push(row); row = []; sum = 0; }
+          row.push(it); sum += it.ar;
+          if (sum * H + G * (row.length - 1) < W) return;
+          // the row is full. Would ending it just before this block land closer to height H?
+          // (otherwise a 2nd photo squeezes in and both shrink, which is worst on a phone)
+          const off = h => Math.max(h / H, H / h);
+          const hWith = (W - G * (row.length - 1)) / sum;
+          if (row.length > 1) {
+            const hWithout = (W - G * (row.length - 2)) / (sum - it.ar);
+            if (off(hWithout) < off(hWith)) {
+              row.pop(); rows.push(row); row = [it]; sum = it.ar;
+              if (sum * H >= W) { rows.push(row); row = []; sum = 0; }
+              return;
+            }
+          }
+          rows.push(row); row = []; sum = 0;
         });
         if (row.length) {
           // a short last row would blow up huge; fold it into the row above instead
